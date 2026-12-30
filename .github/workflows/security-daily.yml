@@ -1,0 +1,54 @@
+name: Security Daily
+
+on:
+  schedule:
+    # Daily at 07:00 JST (22:00 UTC)
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  sca-and-policy:
+    name: SCA, Origin Policy & Secrets Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v2
+      - name: Audit JS/TS dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --audit-level=high
+      - name: Audit Python services/api dependencies
+        run: |
+          uv sync --directory services/api --all-groups
+          uv run --directory services/api pip-audit
+      - name: Audit Python services/doc dependencies
+        run: |
+          uv sync --directory services/doc --all-groups
+          uv run --directory services/doc pip-audit
+      - name: Verify US/EU/JP origin & OCR policy
+        run: |
+          bash scripts/forbid-model-ids.sh
+          uv run --directory services/api python ../../scripts/check-origin-policy.py
+      - name: Run Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  trivy-fs:
+    name: Trivy Filesystem & Config Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          severity: "HIGH,CRITICAL"
+          exit-code: "1"

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ts-checks:
+    name: TypeScript (Biome / TS7 / Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome check .
+      - run: pnpm -r run typecheck
+      - run: pnpm -r run test
+
+  py-api-checks:
+    name: Python services/api (Ruff / Pyright / Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: uv sync --directory services/api --all-groups --frozen || uv sync --directory services/api --all-groups
+      - run: uv run --directory services/api ruff check .
+      - run: uv run --directory services/api ruff format --check .
+      - run: uv run --directory services/api pyright
+      - run: uv run --directory services/api pytest
+
+  py-doc-checks:
+    name: Python services/doc (Ruff / Pyright / Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: uv sync --directory services/doc --all-groups --frozen || uv sync --directory services/doc --all-groups
+      - run: uv run --directory services/doc ruff check .
+      - run: uv run --directory services/doc ruff format --check .
+      - run: uv run --directory services/doc pyright
+      - run: uv run --directory services/doc pytest
+
+  contracts-and-policy:
+    name: Contracts Drift & Origin/Model Policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --directory services/api --all-groups --frozen || uv sync --directory services/api --all-groups
+      - run: bash scripts/forbid-model-ids.sh
+      - run: uv run --directory services/api python ../../scripts/check-origin-policy.py
+      - run: bash scripts/sync-contracts.sh
+      - name: Verify generated contracts have no drift
+        run: git diff --exit-code packages/schemas/src/generated
+
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [ts-checks, py-api-checks, py-doc-checks, contracts-and-policy]
+    steps:
+      - name: Verify all required checks succeeded
+        run: |
+          if [ "${{ needs.ts-checks.result }}" != "success" ] || \
+             [ "${{ needs.py-api-checks.result }}" != "success" ] || \
+             [ "${{ needs.py-doc-checks.result }}" != "success" ] || \
+             [ "${{ needs.contracts-and-policy.result }}" != "success" ]; then
+            echo "One or more CI jobs failed."
+            exit 1
+          fi
