@@ -1,0 +1,90 @@
+[tools]
+node = "26.15.1"
+pnpm = "12.31.0"
+python = "3.14"
+uv = "0.14.0"
+
+[env]
+OLLAMA_NO_CLOUD = "1"
+OLLAMA_HOST = "127.0.0.1:11434"
+UV_MALWARE_CHECK = "1"
+
+[tasks.setup]
+description = "Install TypeScript and Python dependencies across all workspaces"
+run = """
+pnpm install --frozen-lockfile || pnpm install
+uv sync --directory services/api --all-groups
+uv sync --directory services/doc --all-groups
+"""
+
+[tasks."contracts:gen"]
+description = "Export OpenAPI & SSE schemas from services/api and generate TS types (isolated TS6)"
+run = "bash scripts/sync-contracts.sh"
+
+[tasks."lint:ts"]
+description = "Run Biome check and TypeScript 7 typecheck across JS/TS workspace"
+run = """
+pnpm exec biome check .
+pnpm -r run typecheck
+"""
+
+[tasks."lint:py"]
+description = "Run Ruff and Pyright strict across services/api and services/doc"
+run = """
+uv run --directory services/api ruff check .
+uv run --directory services/api ruff format --check .
+uv run --directory services/api pyright
+uv run --directory services/doc ruff check .
+uv run --directory services/doc ruff format --check .
+uv run --directory services/doc pyright
+"""
+
+[tasks."test:ts"]
+description = "Run TypeScript unit and contract drift tests"
+run = "pnpm -r run test"
+
+[tasks."test:py"]
+description = "Run hermetic Python unit tests (HF_HUB_OFFLINE=1)"
+run = """
+uv run --directory services/api pytest
+uv run --directory services/doc pytest
+"""
+
+[tasks."guard:policy"]
+description = "Enforce no hardcoded model IDs and US/EU/JP origin/OCR policy"
+run = """
+bash scripts/forbid-model-ids.sh
+uv run --directory services/api python ../../scripts/check-origin-policy.py
+"""
+
+[tasks.ci]
+description = "Run full local CI gate"
+depends = ["lint:ts", "lint:py", "test:ts", "test:py", "guard:policy"]
+
+[tasks."dev:infra"]
+description = "Start local Postgres 18 (pgvector), Valkey 9.2, and Azurite 3.38"
+run = "docker compose up -d"
+
+[tasks."dev:api"]
+description = "Run services/api FastAPI dev server on 127.0.0.1:8000"
+run = "uv run --directory services/api uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
+
+[tasks."dev:doc"]
+description = "Run services/doc FastAPI dev server on 127.0.0.1:8001"
+run = "uv run --directory services/doc uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload"
+
+[tasks."dev:web"]
+description = "Run apps/web Next.js 16.5 dev server"
+run = "pnpm --filter @starter/web run dev"
+
+[tasks."dev:worker"]
+description = "Run apps/worker Inngest Connect worker"
+run = "pnpm --filter @starter/worker run dev"
+
+[tasks."mlx:serve"]
+description = "Start isolated Apple Silicon MLX server (mlx-lm via uvx)"
+run = "bash scripts/mlx-serve.sh mlx-lm"
+
+[tasks."mlx:serve:vllm"]
+description = "Start isolated Apple Silicon vllm-mlx server (experimental, via uvx)"
+run = "bash scripts/mlx-serve.sh vllm-mlx"

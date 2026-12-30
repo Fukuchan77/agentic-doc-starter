@@ -1,0 +1,11 @@
+title = "agentic-doc-starter gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow placeholder values in .env.example and local docker-compose"
+paths = [
+  '^\.env\.example$',
+  '^docker-compose\.yml$',
+]
