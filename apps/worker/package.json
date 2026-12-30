@@ -1,0 +1,16 @@
+{
+  "name": "@starter/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types src/start.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@starter/config": "workspace:*",
+    "@starter/schemas": "workspace:*",
+    "inngest": "^3.40.0"
+  }
+}
