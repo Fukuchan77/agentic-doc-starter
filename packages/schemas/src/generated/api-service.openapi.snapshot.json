@@ -1,0 +1,456 @@
+{
+  "components": {
+    "schemas": {
+      "AnalyzeDocumentRequest": {
+        "description": "Input payload sent to services/api after Docling parsing.",
+        "properties": {
+          "document_text": {
+            "maxLength": 200000,
+            "minLength": 1,
+            "title": "Document Text",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceBoundingBox"
+            },
+            "minItems": 1,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "subtotal_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Subtotal Amount"
+          },
+          "tax_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Tax Amount"
+          },
+          "tenant_id": {
+            "minLength": 1,
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "total_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Total Amount"
+          }
+        },
+        "required": [
+          "job_id",
+          "tenant_id",
+          "document_text",
+          "subtotal_amount",
+          "tax_amount",
+          "total_amount",
+          "evidence_refs"
+        ],
+        "title": "AnalyzeDocumentRequest",
+        "type": "object"
+      },
+      "ApprovalDecisionRequest": {
+        "description": "HITL approval or rejection command enforcing Separation of Duties.",
+        "properties": {
+          "approval_token": {
+            "minLength": 16,
+            "title": "Approval Token",
+            "type": "string"
+          },
+          "approver_id": {
+            "minLength": 1,
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "decision": {
+            "enum": ["approved", "rejected"],
+            "title": "Decision",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "requester_id": {
+            "minLength": 1,
+            "title": "Requester Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "minLength": 1,
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "tenant_id",
+          "requester_id",
+          "approver_id",
+          "decision",
+          "approval_token"
+        ],
+        "title": "ApprovalDecisionRequest",
+        "type": "object"
+      },
+      "ApprovalDecisionResponse": {
+        "description": "Tamper-evident audit record returned after recording a HITL decision.",
+        "properties": {
+          "decision": {
+            "enum": ["approved", "rejected"],
+            "title": "Decision",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "ledger_hash": {
+            "title": "Ledger Hash",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": ["job_id", "decision", "ledger_hash", "recorded_at"],
+        "title": "ApprovalDecisionResponse",
+        "type": "object"
+      },
+      "DeterministicCheck": {
+        "description": "Outcome of a deterministic rule check (totals, tax, thresholds, master data).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rule_code": {
+            "examples": ["AMOUNT_TOTAL_MATCH", "APPROVAL_THRESHOLD"],
+            "title": "Rule Code",
+            "type": "string"
+          },
+          "status": {
+            "enum": ["pass", "warning", "block"],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": ["rule_code", "status", "message"],
+        "title": "DeterministicCheck",
+        "type": "object"
+      },
+      "DocumentProposal": {
+        "description": "Structured AI proposal combined with deterministic checks and HITL routing.",
+        "properties": {
+          "category": {
+            "enum": ["capital_expense", "operating_expense", "manual_review"],
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "deterministic_checks": {
+            "items": {
+              "$ref": "#/components/schemas/DeterministicCheck"
+            },
+            "title": "Deterministic Checks",
+            "type": "array"
+          },
+          "evidence_refs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceBoundingBox"
+            },
+            "minItems": 1,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "requires_hitl": {
+            "title": "Requires Hitl",
+            "type": "boolean"
+          },
+          "subtotal_amount": {
+            "title": "Subtotal Amount",
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 200,
+            "title": "Summary",
+            "type": "string"
+          },
+          "tax_amount": {
+            "title": "Tax Amount",
+            "type": "string"
+          },
+          "total_amount": {
+            "title": "Total Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "category",
+          "subtotal_amount",
+          "tax_amount",
+          "total_amount",
+          "summary",
+          "confidence",
+          "evidence_refs",
+          "deterministic_checks",
+          "requires_hitl"
+        ],
+        "title": "DocumentProposal",
+        "type": "object"
+      },
+      "EvidenceBoundingBox": {
+        "description": "Normalized coordinate box extracted by Docling for document highlighting.",
+        "properties": {
+          "page_number": {
+            "minimum": 1.0,
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "snippet": {
+            "maxLength": 500,
+            "title": "Snippet",
+            "type": "string"
+          },
+          "x0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X0",
+            "type": "number"
+          },
+          "x1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X1",
+            "type": "number"
+          },
+          "y0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y0",
+            "type": "number"
+          },
+          "y1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y1",
+            "type": "number"
+          }
+        },
+        "required": ["page_number", "x0", "y0", "x1", "y1", "snippet"],
+        "title": "EvidenceBoundingBox",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": ["loc", "msg", "type"],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Pydantic AI inference, deterministic validation, and HITL audit API.",
+    "title": "agentic-doc-starter Agent API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/approvals/decide": {
+      "post": {
+        "description": "Enforce Separation of Duties and single-use approval token consumption.",
+        "operationId": "decide_approval_api_v1_approvals_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDecisionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record an audited HITL decision with SoD and single-use token verification"
+      }
+    },
+    "/api/v1/proposals/analyze": {
+      "post": {
+        "description": "Produce a baseline structured proposal gated by deterministic rules.\n\nIn production/PoC, replace the baseline heuristic below with\n`build_tool_output_agent(...)` invoked asynchronously.",
+        "operationId": "analyze_document_api_v1_proposals_analyze_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeDocumentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentProposal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyze extracted document payload and run deterministic gates"
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Liveness probe.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    }
+  }
+}

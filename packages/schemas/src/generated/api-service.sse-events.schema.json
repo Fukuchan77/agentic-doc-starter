@@ -1,0 +1,104 @@
+{
+  "$defs": {
+    "ApprovalRequiredSseEvent": {
+      "description": "SSE event emitted when HITL review is required.",
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "type": {
+          "const": "approval_required",
+          "default": "approval_required",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": ["job_id", "reason", "timestamp"],
+      "title": "ApprovalRequiredSseEvent",
+      "type": "object"
+    },
+    "CompletedSseEvent": {
+      "description": "SSE terminal event emitted on successful completion.",
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "type": {
+          "const": "completed",
+          "default": "completed",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": ["job_id", "timestamp"],
+      "title": "CompletedSseEvent",
+      "type": "object"
+    },
+    "StepStartedSseEvent": {
+      "description": "SSE progress event emitted when a workflow step starts.",
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "step": {
+          "enum": ["parse", "analyze", "await_approval", "commit"],
+          "title": "Step",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "type": {
+          "const": "step_started",
+          "default": "step_started",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": ["job_id", "step", "timestamp"],
+      "title": "StepStartedSseEvent",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "approval_required": "#/$defs/ApprovalRequiredSseEvent",
+      "completed": "#/$defs/CompletedSseEvent",
+      "step_started": "#/$defs/StepStartedSseEvent"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/StepStartedSseEvent"
+    },
+    {
+      "$ref": "#/$defs/ApprovalRequiredSseEvent"
+    },
+    {
+      "$ref": "#/$defs/CompletedSseEvent"
+    }
+  ]
+}
