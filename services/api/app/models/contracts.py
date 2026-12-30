@@ -1,0 +1,135 @@
+"""Pydantic v2 contract models exported as OpenAPI 3.1 and SSE JSON Schema."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, TypeAdapter
+
+# Serialize Decimal as JSON string to prevent IEEE 754 precision loss in JS/TS.
+MoneyStr = Annotated[
+    Decimal,
+    PlainSerializer(lambda v: format(v, "f"), return_type=str, when_used="json"),
+]
+
+
+class EvidenceBoundingBox(BaseModel):
+    """Normalized coordinate box extracted by Docling for document highlighting."""
+
+    model_config = ConfigDict(frozen=True)
+
+    page_number: int = Field(ge=1)
+    x0: float = Field(ge=0.0, le=1.0)
+    y0: float = Field(ge=0.0, le=1.0)
+    x1: float = Field(ge=0.0, le=1.0)
+    y1: float = Field(ge=0.0, le=1.0)
+    snippet: str = Field(max_length=500)
+
+
+class DeterministicCheck(BaseModel):
+    """Outcome of a deterministic rule check (totals, tax, thresholds, master data)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    rule_code: str = Field(examples=["AMOUNT_TOTAL_MATCH", "APPROVAL_THRESHOLD"])
+    status: Literal["pass", "warning", "block"]
+    message: str
+
+
+class AnalyzeDocumentRequest(BaseModel):
+    """Input payload sent to services/api after Docling parsing."""
+
+    model_config = ConfigDict(frozen=True)
+
+    job_id: UUID
+    tenant_id: str = Field(min_length=1)
+    document_text: str = Field(min_length=1, max_length=200_000)
+    subtotal_amount: MoneyStr
+    tax_amount: MoneyStr
+    total_amount: MoneyStr
+    evidence_refs: list[EvidenceBoundingBox] = Field(min_length=1)
+
+
+class DocumentProposal(BaseModel):
+    """Structured AI proposal combined with deterministic checks and HITL routing."""
+
+    model_config = ConfigDict(frozen=True)
+
+    job_id: UUID
+    category: Literal["capital_expense", "operating_expense", "manual_review"]
+    subtotal_amount: MoneyStr
+    tax_amount: MoneyStr
+    total_amount: MoneyStr
+    summary: str = Field(max_length=200)
+    confidence: float = Field(ge=0.0, le=1.0)
+    evidence_refs: list[EvidenceBoundingBox] = Field(min_length=1)
+    deterministic_checks: list[DeterministicCheck]
+    requires_hitl: bool
+
+
+class ApprovalDecisionRequest(BaseModel):
+    """HITL approval or rejection command enforcing Separation of Duties."""
+
+    model_config = ConfigDict(frozen=True)
+
+    job_id: UUID
+    tenant_id: str = Field(min_length=1)
+    requester_id: str = Field(min_length=1)
+    approver_id: str = Field(min_length=1)
+    decision: Literal["approved", "rejected"]
+    approval_token: str = Field(min_length=16)
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class ApprovalDecisionResponse(BaseModel):
+    """Tamper-evident audit record returned after recording a HITL decision."""
+
+    model_config = ConfigDict(frozen=True)
+
+    job_id: UUID
+    decision: Literal["approved", "rejected"]
+    ledger_hash: str
+    recorded_at: datetime
+
+
+class StepStartedSseEvent(BaseModel):
+    """SSE progress event emitted when a workflow step starts."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["step_started"] = "step_started"
+    job_id: UUID
+    step: Literal["parse", "analyze", "await_approval", "commit"]
+    timestamp: datetime
+
+
+class ApprovalRequiredSseEvent(BaseModel):
+    """SSE event emitted when HITL review is required."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["approval_required"] = "approval_required"
+    job_id: UUID
+    reason: str
+    timestamp: datetime
+
+
+class CompletedSseEvent(BaseModel):
+    """SSE terminal event emitted on successful completion."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["completed"] = "completed"
+    job_id: UUID
+    timestamp: datetime
+
+
+SseEventUnion = Annotated[
+    StepStartedSseEvent | ApprovalRequiredSseEvent | CompletedSseEvent,
+    Field(discriminator="type"),
+]
+
+SSE_EVENT_ADAPTER: TypeAdapter[SseEventUnion] = TypeAdapter(SseEventUnion)
