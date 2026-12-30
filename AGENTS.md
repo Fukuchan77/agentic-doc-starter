@@ -1,0 +1,56 @@
+# AGENTS.md
+
+This file provides guidance to coding agents when working with code in this repository.
+
+## Overview
+
+Polyglot Agentic AI starter monorepo: a TypeScript side (pnpm workspace: `apps/web`, `apps/worker`, `packages/*`) and two independent Python services (`services/api`, `services/doc`), each with its own `.python-version`, `pyproject.toml` and `uv.lock`. Everything is pinned and driven through `mise`; do not run bare tools.
+
+## Commands
+
+All entry points are `mise run <task>` (see `mise.toml`). There is currently no `gate` task; `mise run ci` is the full local gate (lint:ts, lint:py, test:ts, test:py, guard:policy).
+
+- `mise run setup` — install TS + both Python services' dependencies
+- `mise run lint:ts` — `biome check .` + `pnpm -r run typecheck` (TypeScript 7)
+- `mise run lint:py` — ruff check, ruff format --check, pyright (strict) for both services
+- `mise run test:ts` / `mise run test:py` — vitest / pytest (Python tests are hermetic, `HF_HUB_OFFLINE=1`)
+- `mise run guard:policy` — `scripts/forbid-model-ids.sh` + `scripts/check-origin-policy.py`
+- `mise run contracts:gen` — regenerate the OpenAPI/SSE contract snapshots and TS types (see below)
+- `mise run dev:infra` (Postgres 18 + pgvector, Valkey, Azurite via docker compose), `dev:api` (:8000), `dev:doc` (:8001), `dev:web`, `dev:worker`, `mlx:serve`
+- Format TS: `pnpm run format` (Biome, 2-space, 100 cols, double quotes)
+
+Single tests:
+
+- TS: `pnpm --filter @starter/schemas exec vitest run tests/contract-drift.spec.ts` (or `-t "<name>"`)
+- Python: `uv run --directory services/api pytest tests/test_api.py::<test_name>` (same for `services/doc`)
+
+## Architecture
+
+Four cooperating processes (the web app and worker are mostly scaffolding/stubs today):
+
+- `apps/web` (Next.js 16, AI SDK 7) — BFF. `POST /api/jobs` validates `JobRequestedEventSchema` and is meant to dispatch `job/requested` to Inngest.
+- `apps/worker` (Inngest) — durable `document-review-workflow`: parse (services/doc) → analyze (services/api) → `step.waitForEvent("job/approval.decided", timeout 7d)` for HITL → commit. Steps are currently stubs.
+- `services/doc` (FastAPI + Docling + LlamaIndex) — `/api/v1/parse`: extension allowlist, size cap, temp-dir staging, singleton `DocumentConverter`, pinned OCR (`tesseract` or `ocrmac` only), HybridChunker.
+- `services/api` (FastAPI + Pydantic AI) — `/api/v1/proposals/analyze` runs deterministic rules (`app/rules/engine.py`, never delegated to an LLM) and `/api/v1/approvals/decide` records HITL decisions in a hash-chained `InMemoryAuditLedger` that enforces separation of duties (requester ≠ approver) and single-use approval tokens. The analyze endpoint is still a heuristic baseline; the LLM path is `app/llm/factory.py::build_tool_output_agent`.
+
+### Contract flow (FastAPI is the source of truth)
+
+`services/api` Pydantic models → `app.export_contracts` writes `api-service.openapi.snapshot.json` and `api-service.sse-events.schema.json` into `packages/schemas/src/generated/` → `openapi-typescript` generates TS types. `packages/schemas` pins `typescript@6.0.3` locally (openapi-typescript needs the TS6 compiler API) while the rest of the repo uses TS 7. CI re-runs `scripts/sync-contracts.sh` and fails on `git diff packages/schemas/src/generated`, so commit regenerated output whenever API models or routes change. Hand-written, engine-independent Zod workflow/HITL schemas live in `packages/schemas/src/workflows.ts` and must not import Inngest. Monetary amounts are serialized decimal strings, never floats.
+
+`packages/schemas` and `packages/config` are source-only packages (exports map to `./src/*.ts`; their `typecheck` is a no-op, checked via consumers). Worker runs TS directly via `node --experimental-strip-types`, so use `.ts` extensions in relative imports.
+
+### LLM routing and policy guards
+
+- Models are selected by logical profile (`fast`, `reasoning`) from `LLM_PROFILE_FAST` / `LLM_PROFILE_REASONING` (`provider:model`), local-first (Ollama/MLX, 16–24 GB machines) and switchable to Azure/Anthropic/Google via env only.
+- Structured output with local Ollama/MLX must use `ToolOutput` (name `final_result`); combining `response_format` with tools returns HTTP 400 on Ollama.
+- Only US/EU/JP-origin models, embeddings and OCR engines are allowed. The allowlists are duplicated in three places that must be kept in sync: `packages/config/src/model-allowlist.ts`, `services/api/app/config/settings.py`, `services/doc/app/config.py`. Settings validators reject anything outside them.
+- `forbid-model-ids.sh` fails the build on assignment-form model-ID literals (`= "…granite4…"`) in `apps/`, `packages/`, `services/` outside those config files and tests. `check-origin-policy.py` bans prohibited model tokens in config files and RapidOCR/PaddleOCR packages in `uv.lock`. Never add Chinese/Russian-origin models or OCR engines, and don't enable Docling auto-OCR.
+
+## Conventions
+
+- The project constitution (`.sdd/memory/constitution.md`) holds the non-negotiable principles (origin policy, deterministic gates over LLM output, SoD/HITL, contract SSOT, strict typing and decimal-string money, test discipline with 80% branch coverage on business logic); it wins over this file on conflict.
+- Python 3.14, pyright `strict`, ruff with Google-style docstrings required on public items (tests exempt), max complexity 10.
+- Biome lint: `noExplicitAny` is an error.
+- pnpm supply-chain settings (`minimumReleaseAge`, `blockExoticSubdeps`, `strictDepBuilds`) are enforced in `pnpm-workspace.yaml`; new build scripts need an explicit permission entry there.
+- `.env.example` holds placeholder values only (allowlisted in `.gitleaks.toml`); copy to `.env` locally.
+- PRs use merge commits (no squash/rebase) to preserve gitleaks fingerprints tied to commit SHAs.
