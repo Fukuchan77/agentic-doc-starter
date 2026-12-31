@@ -1,0 +1,358 @@
+"""Tests for InMemoryJobRepository idempotency, locking, decision, commit, and privacy."""
+
+from __future__ import annotations
+
+import threading
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+
+from app.errors import DomainError
+from app.jobs.repository import InMemoryJobRepository
+from app.models.contracts import DeterministicCheck, DocumentProposal, EvidenceBoundingBox
+from app.models.jobs import ErrorCode, FailureCode, JobFailure, JobStatus
+
+
+def _make_sha(char: str = "a") -> str:
+    return char * 64
+
+
+def _make_uri(tenant: str, job_id: UUID, ext: str = ".pdf") -> str:
+    return f"blob://documents/{tenant}/{job_id}/document{ext}"
+
+
+def _make_proposal(job_id: UUID, *, requires_hitl: bool = True) -> DocumentProposal:
+    return DocumentProposal(
+        job_id=job_id,
+        category="operating_expense",
+        subtotal_amount=Decimal("100000"),
+        tax_amount=Decimal("10000"),
+        total_amount=Decimal("110000"),
+        summary="Invoice summary",
+        confidence=0.95,
+        evidence_refs=[
+            EvidenceBoundingBox(
+                page_number=1,
+                x0=0.1,
+                y0=0.1,
+                x1=0.5,
+                y1=0.2,
+                snippet="Total 110000",
+            )
+        ],
+        deterministic_checks=[
+            DeterministicCheck(
+                rule_code="AMOUNT_TOTAL_MATCH",
+                status="pass",
+                message="Subtotal + tax equals total.",
+            )
+        ],
+        requires_hitl=requires_hitl,
+    )
+
+
+def _register(
+    repo: InMemoryJobRepository,
+    *,
+    job_id: UUID | None = None,
+    tenant_id: str = "tenant-a",
+    requester_id: str = "req-1",
+    idempotency_key: str = "idem-key-0001",
+    document_sha256: str | None = None,
+    document_blob_uri: str | None = None,
+) -> tuple[UUID, bool, bool]:
+    jid = job_id or uuid4()
+    res = repo.register(
+        job_id=jid,
+        tenant_id=tenant_id,
+        requester_id=requester_id,
+        idempotency_key=idempotency_key,
+        document_sha256=document_sha256 or _make_sha(),
+        document_blob_uri=document_blob_uri or _make_uri(tenant_id, jid),
+        subtotal_amount=Decimal("100000"),
+        tax_amount=Decimal("10000"),
+        total_amount=Decimal("110000"),
+    )
+    return res.job_id, res.created, res.dispatched
+
+
+def test_register_is_idempotent_by_tenant_requester_and_key() -> None:
+    repo = InMemoryJobRepository()
+    first_id, created1, dispatched1 = _register(repo, idempotency_key="key-12345678")
+    assert created1 is True
+    assert dispatched1 is False
+
+    # Same tenant, requester, key -> returns first job_id, created=False
+    second_id, created2, dispatched2 = _register(repo, idempotency_key="key-12345678")
+    assert second_id == first_id
+    assert created2 is False
+    assert dispatched2 is False
+
+    # Different requester, same tenant & key -> separate job
+    other_req_id, created3, _ = _register(
+        repo,
+        requester_id="req-2",
+        idempotency_key="key-12345678",
+    )
+    assert other_req_id != first_id
+    assert created3 is True
+
+    # Different tenant, same requester & key -> separate job
+    other_tenant_id, created4, _ = _register(
+        repo,
+        tenant_id="tenant-b",
+        requester_id="req-1",
+        idempotency_key="key-12345678",
+    )
+    assert other_tenant_id != first_id
+    assert created4 is True
+
+
+def test_register_validates_sha256_and_blob_uri() -> None:
+    repo = InMemoryJobRepository()
+    jid = uuid4()
+    with pytest.raises(DomainError) as exc_sha:
+        _register(repo, job_id=jid, document_sha256="not-a-sha")
+    assert exc_sha.value.code == ErrorCode.VALIDATION_FAILED
+    assert exc_sha.value.status == 422
+
+    with pytest.raises(DomainError) as exc_uri:
+        _register(
+            repo,
+            job_id=jid,
+            document_blob_uri=f"blob://documents/tenant-a/{jid}/evil.pdf",
+        )
+    assert exc_uri.value.code == ErrorCode.VALIDATION_FAILED
+    assert exc_uri.value.status == 422
+
+    with pytest.raises(DomainError):
+        _register(
+            repo,
+            job_id=jid,
+            document_blob_uri=f"blob://documents/tenant-a/{jid}/document.docx",
+        )
+
+
+def test_get_and_mark_dispatched_enforce_tenant_and_owner_isolation() -> None:
+    repo = InMemoryJobRepository()
+    jid, _, _ = _register(repo, tenant_id="tenant-a", requester_id="req-1")
+
+    assert repo.get("tenant-b", jid) is None
+    assert repo.get("tenant-a", jid) is not None
+
+    assert repo.mark_dispatched("tenant-b", "req-1", jid) is False
+    assert repo.mark_dispatched("tenant-a", "req-2", jid) is False
+    assert repo.mark_dispatched("tenant-a", "req-1", jid) is True
+    assert repo.mark_dispatched("tenant-a", "req-1", jid) is True
+    rec = repo.get("tenant-a", jid)
+    assert rec is not None
+    assert rec.dispatched is True
+
+
+def test_attach_proposal_keeps_first_proposal_and_token() -> None:
+    repo = InMemoryJobRepository()
+    jid, _, _ = _register(repo)
+    first_proposal = _make_proposal(jid)
+    second_proposal = first_proposal.model_copy(update={"summary": "Replaced summary"})
+
+    stored1 = repo.attach_proposal("tenant-a", jid, first_proposal, "tok-first-" + "a" * 33)
+    stored2 = repo.attach_proposal("tenant-a", jid, second_proposal, "tok-second-" + "b" * 32)
+
+    assert stored1 == first_proposal
+    assert stored2 == first_proposal
+    rec = repo.get("tenant-a", jid)
+    assert rec is not None
+    assert rec.proposal == first_proposal
+    assert rec.approval_token == "tok-first-" + "a" * 33
+
+
+def test_token_is_excluded_from_job_record_repr() -> None:
+    repo = InMemoryJobRepository()
+    jid, _, _ = _register(repo)
+    secret_token = "super-secret-token-value-" + "x" * 18
+    repo.attach_proposal("tenant-a", jid, _make_proposal(jid), secret_token)
+
+    rec = repo.get("tenant-a", jid)
+    assert rec is not None
+    assert secret_token not in repr(rec)
+
+
+def test_transition_sets_awaiting_since_and_records_failure() -> None:
+    base = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    now_box = [base]
+    repo = InMemoryJobRepository(clock=lambda: now_box[0])
+    jid, _, _ = _register(repo)
+
+    repo.transition("tenant-a", jid, JobStatus.PARSING)
+    repo.transition("tenant-a", jid, JobStatus.ANALYZING)
+    awaiting = repo.transition("tenant-a", jid, JobStatus.AWAITING_APPROVAL)
+    assert awaiting.awaiting_since == base
+
+    # Transition to failed stores failure; terminal retry is idempotent
+    now_box[0] = base + timedelta(minutes=5)
+    failure = JobFailure(code=FailureCode.STEP_RETRIES_EXHAUSTED, message="boom")
+    failed = repo.transition("tenant-a", jid, JobStatus.FAILED, failure=failure)
+    assert failed.status == JobStatus.FAILED
+    assert failed.failure == failure
+
+    same = repo.transition("tenant-a", jid, JobStatus.FAILED)
+    assert same.status == JobStatus.FAILED
+    assert same.failure == failure
+
+
+def test_expired_transition_rejects_already_decided_job() -> None:
+    repo = InMemoryJobRepository()
+    jid, _, _ = _register(repo)
+    repo.transition("tenant-a", jid, JobStatus.PARSING)
+    repo.transition("tenant-a", jid, JobStatus.ANALYZING)
+    repo.transition("tenant-a", jid, JobStatus.AWAITING_APPROVAL)
+
+    now = datetime.now(tz=UTC)
+    with repo.locked("tenant-a", jid) as handle:
+        assert handle is not None
+        updated = handle.record_decision(
+            approver_id="app-1",
+            decision="approved",
+            comment="Looks good",
+            ledger_hash="f" * 64,
+            recorded_at=now,
+        )
+        assert updated.token_consumed is True
+        assert updated.decision is not None
+        assert updated.decision.ledger_hash == "f" * 64
+
+        with pytest.raises(DomainError) as exc_second:
+            handle.record_decision(
+                approver_id="app-2",
+                decision="rejected",
+                comment="Too late",
+                ledger_hash="e" * 64,
+                recorded_at=now,
+            )
+        assert exc_second.value.code == ErrorCode.ALREADY_DECIDED
+        assert exc_second.value.status == 409
+
+    with pytest.raises(DomainError) as exc_exp:
+        repo.transition("tenant-a", jid, JobStatus.EXPIRED)
+    assert exc_exp.value.code == ErrorCode.ALREADY_DECIDED
+    assert exc_exp.value.status == 409
+
+
+def test_locked_shares_same_lock_as_transition() -> None:
+    repo = InMemoryJobRepository()
+    jid, _, _ = _register(repo)
+    repo.transition("tenant-a", jid, JobStatus.PARSING)
+
+    inside_lock = threading.Event()
+    release_lock = threading.Event()
+    transition_finished = threading.Event()
+
+    def hold_lock() -> None:
+        with repo.locked("tenant-a", jid) as handle:
+            assert handle is not None
+            inside_lock.set()
+            assert release_lock.wait(timeout=2.0)
+
+    def run_transition() -> None:
+        repo.transition("tenant-a", jid, JobStatus.ANALYZING)
+        transition_finished.set()
+
+    holder = threading.Thread(target=hold_lock)
+    holder.start()
+    assert inside_lock.wait(timeout=2.0)
+
+    mover = threading.Thread(target=run_transition)
+    mover.start()
+    assert not transition_finished.wait(timeout=0.1)
+
+    release_lock.set()
+    holder.join(timeout=2.0)
+    mover.join(timeout=2.0)
+    assert transition_finished.is_set()
+
+
+def test_locked_returns_none_for_unknown_or_other_tenant_job() -> None:
+    repo = InMemoryJobRepository()
+    jid, _, _ = _register(repo, tenant_id="tenant-a")
+    with repo.locked("tenant-b", jid) as handle:
+        assert handle is None
+    with repo.locked("tenant-a", uuid4()) as handle:
+        assert handle is None
+
+
+def test_commit_is_at_most_once_and_serialized_under_concurrency() -> None:
+    entered_clock = threading.Event()
+    release_clock = threading.Event()
+    second_finished = threading.Event()
+    in_commit = [False]
+    first_commit_call = [True]
+    base = datetime(2026, 2, 1, 0, 0, tzinfo=UTC)
+
+    def controlled_clock() -> datetime:
+        if in_commit[0] and first_commit_call[0]:
+            first_commit_call[0] = False
+            entered_clock.set()
+            release_clock.wait(timeout=2.0)
+        return base
+
+    repo = InMemoryJobRepository(clock=controlled_clock)
+    jid, _, _ = _register(repo)
+    repo.transition("tenant-a", jid, JobStatus.PARSING)
+    repo.transition("tenant-a", jid, JobStatus.ANALYZING)
+    repo.transition("tenant-a", jid, JobStatus.AWAITING_APPROVAL)
+
+    in_commit[0] = True
+
+    results: list[tuple[bool, datetime]] = []
+
+    def do_commit(*, mark_second: bool) -> None:
+        res = repo.commit("tenant-a", jid)
+        results.append((res.created, res.committed_at))
+        if mark_second:
+            second_finished.set()
+
+    t1 = threading.Thread(target=do_commit, kwargs={"mark_second": False})
+    t1.start()
+    assert entered_clock.wait(timeout=2.0)
+
+    t2 = threading.Thread(target=do_commit, kwargs={"mark_second": True})
+    t2.start()
+    assert not second_finished.wait(timeout=0.1)
+
+    release_clock.set()
+    t1.join(timeout=2.0)
+    t2.join(timeout=2.0)
+
+    assert second_finished.is_set()
+    assert len(results) == 2
+    assert sum(1 for created, _ in results if created) == 1
+    assert results[0][1] == results[1][1] == base
+
+    rec = repo.get("tenant-a", jid)
+    assert rec is not None
+    assert rec.status == JobStatus.COMPLETED
+    assert rec.committed_at == base
+
+
+def test_list_awaiting_filters_by_tenant_status_and_requires_hitl() -> None:
+    repo = InMemoryJobRepository()
+    j_hitl, _, _ = _register(repo, tenant_id="tenant-a", idempotency_key="key-hitl-001")
+    j_no_hitl, _, _ = _register(repo, tenant_id="tenant-a", idempotency_key="key-nohitl-1")
+    j_queued, _, _ = _register(repo, tenant_id="tenant-a", idempotency_key="key-queued-1")
+    j_other, _, _ = _register(repo, tenant_id="tenant-b", idempotency_key="key-other-01")
+
+    for tenant, jid, hitl in (
+        ("tenant-a", j_hitl, True),
+        ("tenant-a", j_no_hitl, False),
+        ("tenant-b", j_other, True),
+    ):
+        repo.transition(tenant, jid, JobStatus.PARSING)
+        repo.transition(tenant, jid, JobStatus.ANALYZING)
+        repo.attach_proposal(tenant, jid, _make_proposal(jid, requires_hitl=hitl), "t" * 43)
+        repo.transition(tenant, jid, JobStatus.AWAITING_APPROVAL)
+
+    assert repo.get("tenant-a", j_queued) is not None
+    awaiting = repo.list_awaiting("tenant-a")
+    assert [r.job_id for r in awaiting] == [j_hitl]
