@@ -39,12 +39,15 @@ module-name = "app"
 
 [dependency-groups]
 dev = [
+  "openpyxl>=3.1.5",
   "pip-audit>=2.10.1",
+  "pypdfium2>=5.16.1",
   "pyright>=1.1.414",
   "pytest>=9.1.1",
   "pytest-asyncio>=1.4.0",
   "pytest-cov>=7.1.0",
   "pytest-env>=1.8.0",
+  "python-pptx>=1.0.2",
   "ruff>=0.17.1",
 ]
 
