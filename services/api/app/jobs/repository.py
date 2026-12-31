@@ -39,6 +39,10 @@ def _validate_blob_uri(uri: str, tenant_id: str, job_id: UUID) -> None:
         raise DomainError(code=ErrorCode.VALIDATION_FAILED, status=422, message=msg)
 
 
+def _blob_extension(uri: str) -> str:
+    return uri.rpartition(".")[2]
+
+
 @dataclass(frozen=True, slots=True)
 class JobDecisionRecord:
     """Recorded human decision stored on a job."""
@@ -267,7 +271,10 @@ class InMemoryJobRepository:
         tax_amount: Decimal,
         total_amount: Decimal,
     ) -> RegisterResult:
-        """Register a job idempotently by (tenant_id, requester_id, idempotency_key)."""
+        """Register a job idempotently by (tenant_id, requester_id, idempotency_key).
+
+        Reusing the key of an undispatched job with different content is refused with 409.
+        """
         if not SHA256_RE.match(document_sha256):
             raise DomainError(
                 code=ErrorCode.VALIDATION_FAILED,
@@ -280,11 +287,27 @@ class InMemoryJobRepository:
         with self._index_lock:
             existing_id = self._idempotency.get(idem_key)
             if existing_id is not None:
-                existing_slot = self._slots[(tenant_id, existing_id)]
+                existing = self._slots[(tenant_id, existing_id)].record
+                # The caller stores and sends an undispatched job again from this request, so
+                # other content would be processed under the job that was registered first.
+                same_content = (
+                    existing.document_sha256 == document_sha256
+                    and _blob_extension(existing.document_blob_uri)
+                    == _blob_extension(document_blob_uri)
+                    and existing.subtotal_amount == subtotal_amount
+                    and existing.tax_amount == tax_amount
+                    and existing.total_amount == total_amount
+                )
+                if not existing.dispatched and not same_content:
+                    raise DomainError(
+                        code=ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                        status=409,
+                        message="Idempotency-Key was already used with different content.",
+                    )
                 return RegisterResult(
                     job_id=existing_id,
                     created=False,
-                    dispatched=existing_slot.record.dispatched,
+                    dispatched=existing.dispatched,
                 )
 
             # job_id comes from the caller. Reusing it would replace the other job's

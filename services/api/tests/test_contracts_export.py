@@ -274,9 +274,10 @@ def test_error_code_enum_values() -> None:
         "APPROVAL_TOKEN_INVALID",
         "JOB_NOT_AWAITING_APPROVAL",
         "JOB_NOT_READY",
+        "IDEMPOTENCY_KEY_REUSED",
         "INTERNAL_ERROR",
     }
-    assert len(ErrorCode) == 13
+    assert len(ErrorCode) == 14
 
 
 def test_job_failure_message_max_length_500() -> None:

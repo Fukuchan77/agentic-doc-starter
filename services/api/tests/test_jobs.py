@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -108,6 +109,55 @@ def test_register_is_idempotent_by_tenant_requester_and_key() -> None:
     )
     assert other_tenant_id != first_id
     assert created4 is True
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"document_sha256": "b" * 64},
+        {"extension": ".xlsx"},
+        {"subtotal_amount": "100001"},
+        {"tax_amount": "10001"},
+        {"total_amount": "110001"},
+    ],
+)
+def test_undispatched_resubmission_must_match_the_registered_job(changed: dict[str, str]) -> None:
+    """A reused key must not make an existing job process another document or amount."""
+    client, _, _, _ = _make_app_and_repos()
+    headers = {**_hdrs("tenant-a", "req-1", "requester"), "Idempotency-Key": "idem-reuse-1"}
+
+    def submit(overrides: dict[str, str]) -> Any:
+        job_id = uuid4()
+        fields = {
+            "document_sha256": "a" * 64,
+            "subtotal_amount": "100000",
+            "tax_amount": "10000",
+            "total_amount": "110000",
+            "extension": ".pdf",
+            **overrides,
+        }
+        extension = fields.pop("extension")
+        uri = f"blob://documents/tenant-a/{job_id}/document{extension}"
+        body = {**fields, "job_id": str(job_id), "tenant_id": "tenant-a", "document_blob_uri": uri}
+        return client.post("/api/v1/jobs", json=body, headers=headers)
+
+    first = submit({})
+    assert first.status_code == 201
+    first_id = first.json()["job_id"]
+
+    refused = submit(changed)
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "IDEMPOTENCY_KEY_REUSED"
+
+    # The same content still recovers the undispatched job.
+    recovered = submit({"total_amount": "110000.00"})
+    assert recovered.json() == {"job_id": first_id, "created": False, "dispatched": False}
+
+    # Nothing is processed again after dispatch, so the first job_id is returned as is.
+    client.post(f"/api/v1/jobs/{first_id}/dispatched", headers=headers)
+    after = submit(changed)
+    assert after.status_code == 200
+    assert after.json() == {"job_id": first_id, "created": False, "dispatched": True}
 
 
 def test_register_validates_sha256_and_blob_uri() -> None:

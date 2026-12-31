@@ -150,13 +150,14 @@ describe("workflow contracts", () => {
       "APPROVAL_TOKEN_INVALID",
       "JOB_NOT_AWAITING_APPROVAL",
       "JOB_NOT_READY",
+      "IDEMPOTENCY_KEY_REUSED",
       "INTERNAL_ERROR",
       "UNSUPPORTED_FILE_TYPE",
       "FILE_TOO_LARGE",
       "INVALID_JOB_PAYLOAD",
       "UPSTREAM_UNAVAILABLE",
     ]);
-    expect(ErrorCodeSchema.options).toHaveLength(17);
+    expect(ErrorCodeSchema.options).toHaveLength(18);
   });
 
   it("stays independent of Inngest and Temporal imports", () => {

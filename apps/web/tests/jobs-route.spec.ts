@@ -138,6 +138,32 @@ describe("POST /api/jobs", () => {
     expect(markDispatched).toHaveBeenCalledTimes(1);
   });
 
+  it("passes on the refusal of a reused key without storing or sending", async () => {
+    const send = vi.fn();
+    const put = vi.fn();
+    setServerDepsForTest({
+      agentApi: {
+        registerJob: vi.fn().mockResolvedValue(
+          err({
+            status: 409,
+            code: "IDEMPOTENCY_KEY_REUSED",
+            message: "different content",
+            retriable: false,
+          }),
+        ),
+      } as unknown as AgentApiClient,
+      blobStore: { put, get: vi.fn() },
+      inngestSender: { send },
+      env: { APP_ENV: "local" },
+    });
+
+    const res = await createJob(makeUploadRequest());
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("IDEMPOTENCY_KEY_REUSED");
+    expect(put).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("returns 502 when only the event send or only the dispatch mark fails", async () => {
     const registerJob = vi
       .fn()
