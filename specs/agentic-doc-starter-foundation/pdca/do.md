@@ -783,3 +783,12 @@
 3. [LOW] 状態の自動更新で、遅れて届いた古い応答が終端状態を上書きできる
 4. [LOW] 結合テストの起動で片方のサービスが失敗すると、もう片方のプロセスが残る
 5. [LOW] CVE-2026-137940 を監査から除外している判断を `.sdd/security/reviewed-decisions.md` に残す
+
+### [2026-12-31] 出荷判定のフォローアップ 1・2 の修正
+
+先にテストを書いて失敗を確認し、そのあと実装した。壊し方 10 通りをすべて検出した。
+
+- **同じ `Idempotency-Key` で内容の違う再送**: `JobRepository.register` は、未配信のジョブへの再送をハッシュ・拡張子・金額 3 種で登録内容と比べ、違えば 409 `IDEMPOTENCY_KEY_REUSED` で拒否する。Web BFF はその応答をそのまま返し、保存も発行もしない。配信済みのジョブは、内容が違っても最初の `job_id` を返す（再処理が起きないため、従来どおり）
+  - 壊し方: 5 項目の比較を 1 つずつ外す、配信済みでも拒否する → `test_jobs.py::test_undispatched_resubmission_must_match_the_registered_job`。409 を 502 に変える → `jobs-route.spec.ts > passes on the refusal of a reused key without storing or sending`
+- **Trivy**: ファイルシステム検査が失敗しても、イメージ検査と SBOM の生成・保存を実行する。イメージ検査は 1 つ目の失敗で止まっていたので、全イメージを検査してから失敗させる
+  - 壊し方: 1 つ目の失敗で止める、常に成功させる → `test_workflows.py::test_image_scan_covers_every_image_before_failing`。SBOM の実行条件を外す → `test_workflows.py::test_security_daily_and_prerelease_workflows`
