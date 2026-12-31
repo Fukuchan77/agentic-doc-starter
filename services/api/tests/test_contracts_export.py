@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -400,3 +404,90 @@ def test_job_contract_models_validate_expected_shapes() -> None:
 
     commit_res = CommitResponse(job_id=job_id, committed_at=now, created=True)
     assert commit_res.created is True
+
+
+def test_export_contracts_is_byte_deterministic_and_sorted(tmp_path: Path) -> None:
+    from app.export_contracts import export_contracts
+
+    first_openapi = tmp_path / "run1" / "openapi.json"
+    first_sse = tmp_path / "run1" / "sse.json"
+    second_openapi = tmp_path / "run2" / "openapi.json"
+    second_sse = tmp_path / "run2" / "sse.json"
+
+    export_contracts(first_openapi, first_sse)
+    export_contracts(second_openapi, second_sse)
+
+    openapi_bytes_1 = first_openapi.read_bytes()
+    openapi_bytes_2 = second_openapi.read_bytes()
+    sse_bytes_1 = first_sse.read_bytes()
+    sse_bytes_2 = second_sse.read_bytes()
+
+    assert openapi_bytes_1 == openapi_bytes_2
+    assert sse_bytes_1 == sse_bytes_2
+
+    openapi_text = openapi_bytes_1.decode("utf-8")
+    sse_text = sse_bytes_1.decode("utf-8")
+
+    # Single trailing newline
+    assert openapi_text.endswith("\n")
+    assert not openapi_text.endswith("\n\n")
+    assert sse_text.endswith("\n")
+    assert not sse_text.endswith("\n\n")
+
+    openapi_obj = json.loads(openapi_text)
+    sse_obj = json.loads(sse_text)
+
+    # Exact sort_keys + indent=2 formatting
+    assert (
+        openapi_text == json.dumps(openapi_obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    )
+    assert sse_text == json.dumps(sse_obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+    # OpenAPI 3.1.x version
+    assert openapi_obj["openapi"].startswith("3.1.")
+
+    # SSE event type set
+    assert set(sse_obj["discriminator"]["mapping"].keys()) == {
+        "step_started",
+        "approval_required",
+        "completed",
+        "failed",
+    }
+
+
+def test_export_contracts_is_independent_of_runtime_environment(tmp_path: Path) -> None:
+    from app.export_contracts import export_contracts
+
+    baseline_openapi = tmp_path / "base" / "openapi.json"
+    baseline_sse = tmp_path / "base" / "sse.json"
+    export_contracts(baseline_openapi, baseline_sse)
+
+    sub_openapi = tmp_path / "sub" / "openapi.json"
+    sub_sse = tmp_path / "sub" / "sse.json"
+
+    env = os.environ.copy()
+    env.pop("ACCESS_GUARD", None)
+    env["APP_ENV"] = "production"
+    env["LLM_PROFILE_FAST"] = "azure:gpt-5-mini"
+    env["LLM_PROFILE_REASONING"] = "anthropic:claude-sonnet"
+
+    service_root = Path(__file__).resolve().parent.parent
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "app.export_contracts",
+            "--openapi-out",
+            str(sub_openapi),
+            "--sse-out",
+            str(sub_sse),
+        ],
+        cwd=service_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert sub_openapi.read_bytes() == baseline_openapi.read_bytes()
+    assert sub_sse.read_bytes() == baseline_sse.read_bytes()
