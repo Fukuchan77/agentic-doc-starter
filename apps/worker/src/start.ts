@@ -1,12 +1,14 @@
 import { connect } from "inngest/connect";
+import { createWorkflowDeps } from "./deps.ts";
 import { inngest } from "./inngest.ts";
+import { createDocumentReviewWorkflow } from "./workflow.ts";
 
 /**
  * Inngest Connect worker entrypoint (uses INNGEST_DEV=1 for local Dev Server).
- * Workflow functions are registered once implemented in src/workflow.ts.
  */
 async function main(): Promise<void> {
-  const functions: Parameters<typeof connect>[0]["apps"][number]["functions"] = [];
+  const deps = createWorkflowDeps();
+  const functions = [createDocumentReviewWorkflow(inngest, deps)];
   const connection = await connect({
     apps: [{ client: inngest, functions }],
   });
