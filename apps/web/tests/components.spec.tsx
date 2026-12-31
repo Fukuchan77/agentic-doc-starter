@@ -103,6 +103,36 @@ describe("JobStatusPanel and polling", () => {
     vi.useRealTimers();
   });
 
+  it("ignores answers that arrive after a newer one or after polling stopped", async () => {
+    vi.useFakeTimers();
+    const answers: ((status: string) => void)[] = [];
+    const fetchFn = (() =>
+      new Promise<Response>((resolve) => {
+        answers.push((status) => resolve(Response.json({ jobId: "job-1", status })));
+      })) as typeof fetch;
+    const updates: string[] = [];
+    startJobStatusPolling("job-1", (view) => updates.push(view.status), {
+      fetchFn,
+      setIntervalFn: setInterval,
+      clearIntervalFn: clearInterval,
+    });
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 4);
+    expect(answers).toHaveLength(4);
+
+    answers[1]?.("analyzing");
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]?.("queued");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updates).toEqual(["analyzing"]);
+
+    answers[2]?.("completed");
+    await vi.advanceTimersByTimeAsync(0);
+    answers[3]?.("awaiting_approval");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updates).toEqual(["analyzing", "completed"]);
+    vi.useRealTimers();
+  });
+
   it("polls every 3 seconds and stops on terminal status", async () => {
     vi.useFakeTimers();
     const fetchFn = vi

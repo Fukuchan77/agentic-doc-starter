@@ -52,6 +52,8 @@ export function startJobStatusPolling(
   // Browsers reject these functions with "Illegal invocation" when called as methods of `deps`.
   const { fetchFn, setIntervalFn, clearIntervalFn, intervalMs = POLL_INTERVAL_MS } = deps;
   let stopped = false;
+  let started = 0;
+  let newestApplied = 0;
 
   const stop = (): void => {
     if (!stopped) {
@@ -64,6 +66,8 @@ export function startJobStatusPolling(
     if (stopped) {
       return;
     }
+    started += 1;
+    const sequence = started;
     const response = await fetchFn(`/api/jobs/${encodeURIComponent(jobId)}`, {
       cache: "no-store",
     });
@@ -71,6 +75,11 @@ export function startJobStatusPolling(
       return;
     }
     const data = (await response.json()) as JobStatusView;
+    // Requests can overlap, so a slow answer must not replace a newer or final one.
+    if (stopped || sequence < newestApplied) {
+      return;
+    }
+    newestApplied = sequence;
     onUpdate(data);
     if (TERMINAL_STATUSES.has(data.status)) {
       stop();
