@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/v1/proposals", tags=["proposals"])
 @router.post(
     "/analyze",
     response_model=DocumentProposal,
-    responses={409: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Analyze extracted document payload and run deterministic gates",
 )
 async def analyze_document(

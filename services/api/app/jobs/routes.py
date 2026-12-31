@@ -100,6 +100,7 @@ def register_job(
 @router.post(
     "/{job_id}/dispatched",
     status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"model": ErrorResponse}},
     summary="Mark a job as dispatched to the workflow engine",
 )
 def mark_job_dispatched(
@@ -121,6 +122,7 @@ def mark_job_dispatched(
 @router.get(
     "/{job_id}",
     response_model=JobStatusResponse,
+    responses={404: {"model": ErrorResponse}},
     summary="Get job status without exposing approval tokens",
 )
 def get_job(
@@ -142,7 +144,7 @@ def get_job(
 @router.post(
     "/{job_id}/status",
     response_model=JobStatusResponse,
-    responses={409: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Advance a job to a new lifecycle state",
 )
 def update_job_status(
@@ -186,7 +188,7 @@ def update_job_status(
 @router.post(
     "/{job_id}/commit",
     response_model=CommitResponse,
-    responses={409: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Commit an approved job at most once",
 )
 def commit_job(

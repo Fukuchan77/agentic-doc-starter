@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/v1", tags=["hitl"])
 @router.post(
     "/approvals/decide",
     response_model=ApprovalDecisionResponse,
-    responses={409: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     summary="Record an audited HITL decision with SoD and single-use token verification",
 )
 def decide_approval(
@@ -70,6 +70,7 @@ def list_pending_approvals(
 @router.get(
     "/jobs/{job_id}/ledger",
     response_model=JobLedgerResponse,
+    responses={404: {"model": ErrorResponse}},
     summary="Return audit ledger entries for a job and global chain integrity status",
 )
 def get_job_ledger(

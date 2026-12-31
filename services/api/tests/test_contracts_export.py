@@ -150,21 +150,37 @@ def test_openapi_schema_defines_money_fields_as_pattern_strings() -> None:
             )
 
 
-def test_openapi_declares_409_exactly_where_a_conflict_is_returned() -> None:
-    paths = create_app().openapi()["paths"]
+CONFLICT_ROUTES = {
+    ("post", "/api/v1/jobs"),
+    ("post", "/api/v1/jobs/{job_id}/status"),
+    ("post", "/api/v1/jobs/{job_id}/commit"),
+    ("post", "/api/v1/proposals/analyze"),
+    ("post", "/api/v1/approvals/decide"),
+}
+NOT_FOUND_ROUTES = {
+    ("get", "/api/v1/jobs/{job_id}"),
+    ("get", "/api/v1/jobs/{job_id}/ledger"),
+    ("post", "/api/v1/jobs/{job_id}/dispatched"),
+    ("post", "/api/v1/jobs/{job_id}/status"),
+    ("post", "/api/v1/jobs/{job_id}/commit"),
+    ("post", "/api/v1/proposals/analyze"),
+    ("post", "/api/v1/approvals/decide"),
+}
+
+
+@pytest.mark.parametrize(
+    ("status_code", "routes"), [("409", CONFLICT_ROUTES), ("404", NOT_FOUND_ROUTES)]
+)
+def test_openapi_declares_404_and_409_exactly_where_they_are_returned(
+    status_code: str, routes: set[tuple[str, str]]
+) -> None:
     declared = {
-        (method, path): operation["responses"]["409"]["content"]["application/json"]["schema"]
-        for path, operations in paths.items()
+        (method, path): operation["responses"][status_code]["content"]["application/json"]["schema"]
+        for path, operations in create_app().openapi()["paths"].items()
         for method, operation in operations.items()
-        if "409" in operation["responses"]
+        if status_code in operation["responses"]
     }
-    assert set(declared) == {
-        ("post", "/api/v1/jobs"),
-        ("post", "/api/v1/jobs/{job_id}/status"),
-        ("post", "/api/v1/jobs/{job_id}/commit"),
-        ("post", "/api/v1/proposals/analyze"),
-        ("post", "/api/v1/approvals/decide"),
-    }
+    assert set(declared) == routes
     for route, schema in declared.items():
         assert schema == {"$ref": "#/components/schemas/ErrorResponse"}, route
 
