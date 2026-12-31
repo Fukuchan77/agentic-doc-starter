@@ -74,7 +74,7 @@ def check_content_matches(extension: SupportedExtension, data: bytes) -> None:
     try:
         with zipfile.ZipFile(io.BytesIO(data), mode="r") as archive:
             entry_names = set(archive.namelist())
-    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+    except (zipfile.BadZipFile, NotImplementedError, OSError, ValueError) as exc:
         raise ContentTypeMismatch from exc
 
     if _CONTENT_TYPES_ENTRY not in entry_names or required_part not in entry_names:
