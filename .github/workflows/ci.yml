@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec biome check .
       - run: pnpm -r run typecheck
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - run: uv sync --directory services/api --all-groups --locked
       - run: uv run --directory services/api ruff check . ../../scripts
       - run: uv run --directory services/api ruff format --check . ../../scripts
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - run: uv sync --directory services/doc --all-groups --locked
       - run: uv run --directory services/doc ruff check .
       - run: uv run --directory services/doc ruff format --check .
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - run: pnpm install --frozen-lockfile
       - run: uv sync --directory services/api --all-groups --locked
       # test_local_runtime loads DocSettings with the doc service's own interpreter.
@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - run: pnpm install --frozen-lockfile
       - run: uv sync --directory services/api --all-groups --locked
       - run: bash scripts/forbid-model-ids.sh
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - run: pnpm install --frozen-lockfile
       - run: uv sync --directory services/api --all-groups --locked
       - run: uv sync --directory services/doc --all-groups --locked

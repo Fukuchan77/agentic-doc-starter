@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildPageCsp, config, proxy } from "@/proxy";
 import nextConfig from "../next.config";
+import webPackage from "../package.json";
 
 describe("security headers and CSP proxy", () => {
   it("configures global security headers and /api CSP", async () => {
@@ -32,5 +33,25 @@ describe("security headers and CSP proxy", () => {
 
     expect(buildPageCsp("abc")).toContain("'nonce-abc'");
     expect(config.matcher[0]).toContain("(?!api|");
+  });
+});
+
+describe("local development settings", () => {
+  it("lets the dev server serve its scripts to 127.0.0.1", () => {
+    expect(nextConfig.allowedDevOrigins).toContain("127.0.0.1");
+  });
+
+  it("listens on loopback only, because the dev identity has no authentication", () => {
+    for (const name of ["dev", "start"] as const) {
+      expect(webPackage.scripts[name]).toContain("-H 127.0.0.1");
+    }
+  });
+
+  it("allows eval for React debugging in development and nowhere else", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    expect(buildPageCsp("abc")).toContain("'unsafe-eval'");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(buildPageCsp("abc")).not.toContain("'unsafe-eval'");
+    vi.unstubAllEnvs();
   });
 });

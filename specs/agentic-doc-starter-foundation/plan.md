@@ -388,6 +388,7 @@ stateDiagram-v2
   4. 判断の解決: 台帳に `approved` → `commit`。台帳に `rejected` → `mark-rejected`。イベントを受けたのに台帳に `approved` も `rejected` もない → `LEDGER_ENTRY_MISSING`。期限まで台帳に判断なし → `mark-expired`（Agent API が判断済みを理由に 409 を返したら台帳を再確認する）
   5. 業務失敗は `mark-failed`。ステップの例外が再試行 3 回後も続いたら、関数本体で捕捉して `mark-failed`（`STEP_RETRIES_EXHAUSTED`、どのステップかをメッセージに含める）
 - **Owns**: ステップの順序、待機の期限計算、失敗コードの決定。
+- **二重起動**: 同じジョブの実行は 1 本にする（Inngest の `singleton`、キーはテナントとジョブ、`mode: "skip"`）。実行が終わった後の再配信は、`mark-parsing` が 409 `INVALID_STATUS_TRANSITION` を受けたら何も書かずに終える（`skipped`）
 - **Does NOT own**: 状態の保存（Agent API）、commit の冪等性の保証（Agent API の `commit` が高々 1 回を強制する。Worker は呼ぶだけ）。
 - **Requirements**: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 2.11, 2.12, 2.13, 2.14, 2.15, 5.8
 

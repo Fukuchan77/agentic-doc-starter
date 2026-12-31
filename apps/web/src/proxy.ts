@@ -3,9 +3,11 @@ import { type NextRequest, NextResponse } from "next/server";
 export const CSP_NONCE_HEADER = "x-nonce";
 
 export function buildPageCsp(nonce: string): string {
+  // React rebuilds call stacks with eval in development; production never needs it.
+  const devEval = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${devEval}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "connect-src 'self'",

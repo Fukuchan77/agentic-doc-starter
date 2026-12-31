@@ -46,6 +46,28 @@ export async function updateStatusStep(
   return result.value;
 }
 
+/**
+ * Claim the job for this run. A job that has moved past parsing belongs to another run
+ * (a redelivered or replayed event), so this run must not write to it.
+ */
+export async function startParsingStep(
+  deps: WorkflowDeps,
+  event: Pick<JobRequestedEvent, "jobId" | "tenantId" | "requesterId">,
+): Promise<{ readonly started: boolean }> {
+  const result = await deps.agentApi.updateStatus(workflowContext(event), event.jobId, {
+    status: "parsing",
+  });
+  if (!result.ok) {
+    if (result.error.code === "INVALID_STATUS_TRANSITION") {
+      return { started: false };
+    }
+    throw new Error(
+      `Status update to 'parsing' failed (${result.error.code}): ${result.error.message}`,
+    );
+  }
+  return { started: true };
+}
+
 export type ExpireStatusResult =
   | { readonly expired: true; readonly conflict: false; readonly job: JobStatusResponse }
   | { readonly expired: false; readonly conflict: true };

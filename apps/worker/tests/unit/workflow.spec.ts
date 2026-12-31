@@ -443,3 +443,37 @@ describe("document-review-workflow", () => {
     }
   });
 });
+
+describe("a second run for the same job", () => {
+  it("skips new runs while one is active for the job", async () => {
+    const { deps } = await makeHappyDeps();
+    const fn = createDocumentReviewWorkflow(inngest, deps);
+    expect(fn.opts.singleton).toEqual({
+      key: 'event.data.tenantId + "/" + event.data.jobId',
+      mode: "skip",
+    });
+  });
+
+  it("ends without touching a job that has already moved past parsing", async () => {
+    const updateStatus = vi.fn(async () =>
+      err({
+        status: 409,
+        code: "INVALID_STATUS_TRANSITION",
+        message: "Cannot transition job from 'awaiting_approval' to 'parsing'.",
+        retriable: false,
+      }),
+    );
+    const { deps, callOrder } = await makeHappyDeps({ updateStatus });
+    const engine = new InngestTestEngine({
+      function: createDocumentReviewWorkflow(inngest, deps),
+      events: [jobRequestedEvent.create(BASE_EVENT)],
+    });
+
+    const { result, error } = await engine.execute();
+
+    expect(error).toBeUndefined();
+    expect(result).toEqual({ status: "skipped", jobId: JOB_ID });
+    expect(updateStatus).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual([]);
+  });
+});
