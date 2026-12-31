@@ -39,7 +39,7 @@ case "$server" in
   vllm-mlx)
     exec uvx "${uvx_args[@]}" --from "vllm-mlx==${VLLM_MLX_VERSION}" vllm-mlx serve "$model" \
       --host 127.0.0.1 --port "$port" \
-      --enable-auto-tool-choice --tool-call-parser "${MLX_TOOL_CALL_PARSER:-qwen3_coder}" "$@"
+      --enable-auto-tool-choice --tool-call-parser "${MLX_TOOL_CALL_PARSER:-granite}" "$@"
     ;;
   *)
     die "unknown server '${server}' (mlx-lm | vllm-mlx)."
