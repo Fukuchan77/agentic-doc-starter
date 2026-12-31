@@ -223,3 +223,10 @@
   - `packages/config/src/runtime-env.ts`: `APP_ENV` の必須化と `INNGEST_DEV` の値制約
   - `services/api/app/errors.py`: 予期しない例外ログから例外本文を除外
   - `services/api/app/hitl/chain.py`: `recorded_at` の UTC 正規化と naive datetime の拒否
+
+### Wave 3 レビュー後の是正（2.2・3.1・4.1・8.4・9.1・9.3）
+
+- 利用者の承認により、金額を整数部 15 桁・小数部 4 桁に制限した（要件 4.9）。28 桁を超える加算の丸めで `AMOUNT_TOTAL_MATCH` が誤って `pass` になっていた
+- Docling の `PARTIAL_SUCCESS` を解析の失敗にした（要件 3.6）
+- Wave 3 出荷判定の後続対応 5 件（ブロックコメント、`APP_ENV`、`INNGEST_DEV`、例外ログ、UTC 正規化）を是正した
+- 404・405 と旧承認エンドポイントの 403・409 を `ErrorResponse` 形式にし、`scripts/` を Ruff の対象に加えた
