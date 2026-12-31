@@ -142,7 +142,7 @@ npm の 5 件は `pnpm view <pkg>@<ver> license repository.url scripts` で確�
 
 lock に新しく増える Python パッケージはない（`pyyaml`・`opencv-python-headless` を含む表の Python 依存は、いずれも以前から lock にある）。`anyio` は FastAPI の依存として既存、`hashlib`・`secrets`・`hmac` は標準ライブラリ。
 
-### OpenCV の開発元（憲章 1 の適用は判断待ち）
+### OpenCV の開発元（使用を承認、ADR-0011）
 
 2026-12-31 に公開情報で確認した。開発者ごとの所在地や貢献の割合は確認していない。
 
@@ -151,7 +151,7 @@ lock に新しく増える Python パッケージはない（`pyyaml`・`opencv-
 - OpenCV 5 の発表は Big Vision、OpenCV China（RISC-V・組み込み対応を主に担当）、OpenCV.ai を開発側として挙げる（<https://opencv.org/opencv-5/>）。OpenCV.ai の所在地は確認していない。
 - 沿革: 開発チームは Intel 内で始まり、Itseez を経て 2016 年に Intel に戻った。2019 年以降の中核は Intel、OpenCV China、xperience.ai に分かれた（<https://opencv.org/anniversary/>）。Intel ロシアの技術者も主要な貢献者だった（<https://en.wikipedia.org/wiki/OpenCV>）。
 
-憲章 1 は、中国・ロシア等で開発・管理されるライブラリを使わないと定める。管理は非営利財団だが、中国のチームが現在の中核の一つなので、該当するかは利用者の判断が要る。使わない場合は `DOCLING_DO_TABLE_STRUCTURE=false` にして直接依存を外せる（PDF の表構造は解析されなくなる）。
+**Decision（2026-12-31、利用者が承認）**: OpenCV の使用を認める。理由・影響範囲・見直し条件は `docs/adr/0011-opencv-origin-exception.md` に記録する。
 
 ## Architecture decisions
 
