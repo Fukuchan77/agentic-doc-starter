@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app_dev_password
       POSTGRES_DB: agentic_starter
-    mem_limit: 768m
+    mem_limit: 512m
     volumes:
       - pg_data:/var/lib/postgresql
     healthcheck:
@@ -62,6 +62,15 @@ services:
     mem_limit: 320m
     volumes:
       - azurite_data:/data
+
+  inngest:
+    image: inngest/inngest:v1.60.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8288:8288"
+      - "127.0.0.1:8289:8289"
+    command: ["inngest", "dev", "--no-discovery"]
+    mem_limit: 256m
 
 volumes:
   pg_data:

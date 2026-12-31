@@ -6,6 +6,8 @@ useDefault = true
 [allowlist]
 description = "Allow placeholder values in .env.example and local docker-compose"
 paths = [
+  # Reason: contains documented placeholder environment variables only (no real secrets).
   '^\.env\.example$',
+  # Reason: contains local-only dev database password for loopback Postgres container.
   '^docker-compose\.yml$',
 ]
