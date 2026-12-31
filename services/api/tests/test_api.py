@@ -9,12 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from tests.conftest import dev_headers
 
 
 def test_analyze_blocks_arithmetic_mismatch() -> None:
     client = TestClient(create_app())
     response = client.post(
         "/api/v1/proposals/analyze",
+        headers=dev_headers(roles="workflow"),
         json={
             "job_id": str(uuid4()),
             "tenant_id": "tenant-local",
@@ -45,10 +47,12 @@ def test_approval_enforces_sod_and_single_use_token() -> None:
     client = TestClient(create_app())
     job_id = str(uuid4())
     token = "tok_single_use_1234567890"
+    approver_headers = dev_headers(actor_id="manager-b", roles="approver")
 
     # Self-approval must be rejected (403)
     self_approve = client.post(
         "/api/v1/approvals/decide",
+        headers=dev_headers(actor_id="user-a", roles="approver"),
         json={
             "job_id": job_id,
             "tenant_id": "tenant-local",
@@ -64,6 +68,7 @@ def test_approval_enforces_sod_and_single_use_token() -> None:
     # Distinct approver succeeds (200)
     ok = client.post(
         "/api/v1/approvals/decide",
+        headers=approver_headers,
         json={
             "job_id": job_id,
             "tenant_id": "tenant-local",
@@ -79,6 +84,7 @@ def test_approval_enforces_sod_and_single_use_token() -> None:
     # Replaying the same token must fail (409)
     replay = client.post(
         "/api/v1/approvals/decide",
+        headers=approver_headers,
         json={
             "job_id": job_id,
             "tenant_id": "tenant-local",
@@ -109,7 +115,11 @@ def _analyze_payload(**amounts: object) -> dict[str, object]:
 
 def test_analyze_requires_approval_even_when_every_check_passes() -> None:
     client = TestClient(create_app())
-    body = client.post("/api/v1/proposals/analyze", json=_analyze_payload()).json()
+    body = client.post(
+        "/api/v1/proposals/analyze",
+        headers=dev_headers(roles="workflow"),
+        json=_analyze_payload(),
+    ).json()
     assert all(check["status"] == "pass" for check in body["deterministic_checks"])
     assert body["requires_hitl"] is True
 
@@ -119,7 +129,11 @@ def test_analyze_requires_approval_even_when_every_check_passes() -> None:
 )
 def test_analyze_rejects_amounts_that_are_not_decimal_strings(amount: object) -> None:
     client = TestClient(create_app())
-    response = client.post("/api/v1/proposals/analyze", json=_analyze_payload(total_amount=amount))
+    response = client.post(
+        "/api/v1/proposals/analyze",
+        headers=dev_headers(roles="workflow"),
+        json=_analyze_payload(total_amount=amount),
+    )
     assert response.status_code == 422
 
 
@@ -161,6 +175,7 @@ def test_validation_error_returns_issues_without_input_values() -> None:
     secret_bad_value = "secret-bad-input-value-999"
     response = client.post(
         "/api/v1/proposals/analyze",
+        headers=dev_headers(roles="workflow"),
         json=_analyze_payload(total_amount=secret_bad_value),
     )
     assert response.status_code == 422
@@ -227,7 +242,11 @@ def test_analyze_limits_amounts_so_the_arithmetic_check_stays_exact() -> None:
 
     def analyze(subtotal: str, tax: str, total: str) -> tuple[int, str | None]:
         payload = _analyze_payload(subtotal_amount=subtotal, tax_amount=tax, total_amount=total)
-        response = client.post("/api/v1/proposals/analyze", json=payload)
+        response = client.post(
+            "/api/v1/proposals/analyze",
+            headers=dev_headers(roles="workflow"),
+            json=payload,
+        )
         checks = response.json().get("deterministic_checks", [])
         by_code = {check["rule_code"]: check["status"] for check in checks}
         return response.status_code, by_code.get("AMOUNT_TOTAL_MATCH")
