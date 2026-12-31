@@ -792,3 +792,11 @@
   - 壊し方: 5 項目の比較を 1 つずつ外す、配信済みでも拒否する → `test_jobs.py::test_undispatched_resubmission_must_match_the_registered_job`。409 を 502 に変える → `jobs-route.spec.ts > passes on the refusal of a reused key without storing or sending`
 - **Trivy**: ファイルシステム検査が失敗しても、イメージ検査と SBOM の生成・保存を実行する。イメージ検査は 1 つ目の失敗で止まっていたので、全イメージを検査してから失敗させる
   - 壊し方: 1 つ目の失敗で止める、常に成功させる → `test_workflows.py::test_image_scan_covers_every_image_before_failing`。SBOM の実行条件を外す → `test_workflows.py::test_security_daily_and_prerelease_workflows`
+
+### [2026-12-31] 日次診断の `sca-and-policy` ジョブの修正
+
+`pnpm audit` が失敗すると、Python の監査、オリジン検査、Gitleaks、zizmor が実行されなかった。各ステップの中でも、1 つ目の失敗で 2 つ目の検査を飛ばしていた。前の検査が失敗しても残りをすべて実行し、1 つでも失敗すればジョブを失敗させるように直した。
+
+- 先にテストを書いて失敗を確認し、そのあと直した
+- 壊し方 4 通りをすべて検出した: `uv audit` の失敗で止める、`pip-audit` の失敗を隠す、`forbid-model-ids.sh` の失敗で止める → `test_workflows.py::test_audit_steps_run_every_check_before_failing`。Gitleaks の実行条件を外す → `test_workflows.py::test_security_daily_and_prerelease_workflows`
+- GitHub 上ではまだ実行していない
