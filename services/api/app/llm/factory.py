@@ -7,14 +7,34 @@ response_format and tool definitions are combined. Wrapping structured outputs i
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
 from pydantic_ai import Agent, ToolOutput
+from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from app.config.settings import Settings
+
+type LlmModel = Model
+
+
+class StructuredRunResult[TOutput: BaseModel](Protocol):
+    """Minimal result protocol carrying the validated structured output."""
+
+    @property
+    def output(self) -> TOutput:
+        """Return the validated structured output."""
+        ...
+
+
+class StructuredAgent[TOutput: BaseModel](Protocol):
+    """Minimal agent protocol returned by build_tool_output_agent."""
+
+    async def run(self, user_prompt: str) -> StructuredRunResult[TOutput]:
+        """Run the agent against a user prompt and return its structured result."""
+        ...
 
 
 def resolve_model_spec(settings: Settings, profile: Literal["fast", "reasoning"]) -> str:
@@ -54,11 +74,15 @@ def build_tool_output_agent[TOutput: BaseModel](
     profile: Literal["fast", "reasoning"],
     output_type: type[TOutput],
     instructions: str,
+    model: Model | None = None,
 ) -> Agent[None, TOutput]:
     """Create a Pydantic AI agent using ToolOutput and role-separated instructions."""
-    model = build_pydantic_model(settings, profile)
+    resolve_model_spec(settings, profile)
+    resolved_model: Model | str = (
+        model if model is not None else build_pydantic_model(settings, profile)
+    )
     return Agent(
-        model=model,
+        model=resolved_model,
         output_type=ToolOutput(output_type, name="final_result"),
         instructions=instructions,
     )
