@@ -269,6 +269,190 @@ def test_mlx_serve_uses_granite_parser_without_prohibited_tokens() -> None:
     assert os.access(MLX_SERVE_PATH, os.X_OK)
 
 
+def _run_mlx_serve_with_stubs(
+    tmp_path: Path,
+    args: list[str],
+    env_overrides: dict[str, str],
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run scripts/mlx-serve.sh with stubbed uname, sw_vers, and uvx binaries."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    uvx_log = tmp_path / "uvx.log"
+
+    uname_stub = bin_dir / "uname"
+    uname_stub.write_text(
+        '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin;; -m) echo arm64;; esac\n',
+        encoding="utf-8",
+    )
+    uname_stub.chmod(0o755)
+
+    sw_vers_stub = bin_dir / "sw_vers"
+    sw_vers_stub.write_text("#!/usr/bin/env bash\necho 15.4\n", encoding="utf-8")
+    sw_vers_stub.chmod(0o755)
+
+    uvx_stub = bin_dir / "uvx"
+    uvx_stub.write_text(
+        f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" > "{uvx_log}"\nexit 0\n',
+        encoding="utf-8",
+    )
+    uvx_stub.chmod(0o755)
+
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+    env.pop("MLX_MODEL_NAME", None)
+    env.pop("LLM_PROFILE_FAST", None)
+    env.update(env_overrides)
+
+    result = subprocess.run(
+        ["/usr/bin/env", "bash", str(MLX_SERVE_PATH), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    return result, uvx_log
+
+
+@pytest.mark.parametrize("server", ["mlx-lm", "vllm-mlx"])
+@pytest.mark.parametrize(
+    "bad_model",
+    [
+        "qwen/Qwen2.5-7B-Instruct",
+        "deepseek-ai/DeepSeek-R1-Distill",
+        "not-in-allowlist/custom-model-1b",
+    ],
+)
+def test_mlx_serve_rejects_prohibited_or_unlisted_model_env(
+    tmp_path: Path,
+    server: str,
+    bad_model: str,
+) -> None:
+    """mlx-serve.sh must reject prohibited or non-allowlisted MLX_MODEL_NAME before calling uvx."""
+    result, uvx_log = _run_mlx_serve_with_stubs(
+        tmp_path,
+        [server],
+        {"MLX_MODEL_NAME": bad_model},
+    )
+
+    assert result.returncode != 0
+    assert not uvx_log.exists()
+
+
+@pytest.mark.parametrize("server", ["mlx-lm", "vllm-mlx"])
+@pytest.mark.parametrize(
+    "positional_arg",
+    [
+        "qwen/Qwen2.5-7B-Instruct",
+        "ibm-granite/granite-4.2-8b-q4-mlx",
+    ],
+)
+def test_mlx_serve_rejects_positional_model_override(
+    tmp_path: Path,
+    server: str,
+    positional_arg: str,
+) -> None:
+    """mlx-serve.sh must not accept any positional model overrides."""
+    result, uvx_log = _run_mlx_serve_with_stubs(
+        tmp_path,
+        [server, positional_arg],
+        {"MLX_MODEL_NAME": "ibm-granite/granite-4.2-8b-q4-mlx"},
+    )
+
+    assert result.returncode != 0
+    assert not uvx_log.exists()
+
+
+@pytest.mark.parametrize(
+    "env_overrides",
+    [
+        {"MLX_MODEL_NAME": "   "},
+        {"LLM_PROFILE_FAST": "mlx:"},
+        {"LLM_PROFILE_FAST": "mlx:qwen/Qwen2.5-7B-Instruct"},
+    ],
+)
+def test_mlx_serve_rejects_blank_or_prohibited_profile_env(
+    tmp_path: Path,
+    env_overrides: dict[str, str],
+) -> None:
+    """mlx-serve.sh must reject whitespace-only MLX_MODEL_NAME or invalid mlx:* profiles."""
+    result, uvx_log = _run_mlx_serve_with_stubs(
+        tmp_path,
+        ["mlx-lm"],
+        env_overrides,
+    )
+
+    assert result.returncode != 0
+    assert not uvx_log.exists()
+
+
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        ["--model", "qwen/Qwen2.5-7B-Instruct"],
+        ["--model=qwen/Qwen2.5-7B-Instruct"],
+    ],
+)
+def test_mlx_serve_rejects_model_flag_override(tmp_path: Path, extra_args: list[str]) -> None:
+    """mlx-serve.sh must reject --model flags that attempt to override the validated model."""
+    result, uvx_log = _run_mlx_serve_with_stubs(
+        tmp_path,
+        ["mlx-lm", *extra_args],
+        {"MLX_MODEL_NAME": "ibm-granite/granite-4.2-8b-q4-mlx"},
+    )
+
+    assert result.returncode != 0
+    assert not uvx_log.exists()
+
+
+def test_mlx_serve_fails_when_no_mlx_model_configured(tmp_path: Path) -> None:
+    """mlx-serve.sh must fail instead of falling back to a hardcoded model literal."""
+    result, uvx_log = _run_mlx_serve_with_stubs(
+        tmp_path,
+        ["mlx-lm"],
+        {"LLM_PROFILE_FAST": "ollama:granite4.2:8b"},
+    )
+
+    assert result.returncode != 0
+    assert not uvx_log.exists()
+
+
+@pytest.mark.parametrize(
+    ("server", "expected_fragment"),
+    [
+        ("mlx-lm", "--model ibm-granite/granite-4.2-8b-q4-mlx"),
+        ("vllm-mlx", "serve ibm-granite/granite-4.2-8b-q4-mlx"),
+    ],
+)
+def test_mlx_serve_accepts_allowlisted_mlx_model_name(
+    tmp_path: Path,
+    server: str,
+    expected_fragment: str,
+) -> None:
+    """Allowlisted MLX_MODEL_NAME passes validation and invokes uvx with that model."""
+    result, uvx_log = _run_mlx_serve_with_stubs(
+        tmp_path,
+        [server],
+        {"MLX_MODEL_NAME": "ibm-granite/granite-4.2-8b-q4-mlx"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert uvx_log.exists()
+    assert expected_fragment in uvx_log.read_text(encoding="utf-8")
+
+
+def test_mlx_serve_derives_allowlisted_model_from_llm_profile_fast(tmp_path: Path) -> None:
+    """When MLX_MODEL_NAME is unset, an allowlisted mlx:* LLM_PROFILE_FAST is accepted."""
+    result, uvx_log = _run_mlx_serve_with_stubs(
+        tmp_path,
+        ["mlx-lm"],
+        {"LLM_PROFILE_FAST": "mlx:ibm-granite/granite-4.2-8b-q4-mlx"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert uvx_log.exists()
+    assert "--model ibm-granite/granite-4.2-8b-q4-mlx" in uvx_log.read_text(encoding="utf-8")
+
+
 def test_real_repository_passes_with_default_root() -> None:
     """Running check-origin-policy.py without --root passes on the real repository."""
     result = _run_policy_script()
