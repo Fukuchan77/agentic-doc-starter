@@ -52,6 +52,38 @@
       "title": "CompletedSseEvent",
       "type": "object"
     },
+    "FailedSseEvent": {
+      "description": "SSE terminal event emitted when a workflow fails.",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "type": {
+          "const": "failed",
+          "default": "failed",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": ["job_id", "code", "message", "timestamp"],
+      "title": "FailedSseEvent",
+      "type": "object"
+    },
     "StepStartedSseEvent": {
       "description": "SSE progress event emitted when a workflow step starts.",
       "properties": {
@@ -86,6 +118,7 @@
     "mapping": {
       "approval_required": "#/$defs/ApprovalRequiredSseEvent",
       "completed": "#/$defs/CompletedSseEvent",
+      "failed": "#/$defs/FailedSseEvent",
       "step_started": "#/$defs/StepStartedSseEvent"
     },
     "propertyName": "type"
@@ -99,6 +132,9 @@
     },
     {
       "$ref": "#/$defs/CompletedSseEvent"
+    },
+    {
+      "$ref": "#/$defs/FailedSseEvent"
     }
   ]
 }
