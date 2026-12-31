@@ -1,25 +1,26 @@
-"""FastAPI entrypoint for services/doc with upload hygiene and singleton converter."""
+"""FastAPI entrypoint for services/doc with upload hygiene and bounded concurrency."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
-import tempfile
-from pathlib import Path
-from typing import Annotated
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Annotated, cast
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, Request, UploadFile
 from pydantic import BaseModel, ConfigDict
 
 from app.config import DocSettings, get_doc_settings
-from app.parsing import (
-    SUPPORTED_EXTENSIONS,
-    DoclingDocumentParser,
-    DocumentParser,
-    DocumentParsingError,
-    ParsedChunk,
-    build_chunker,
-    build_document_converter,
+from app.errors import DocumentParseFailed, ErrorResponse, install_error_handlers
+from app.parsing import DocumentParser, DocumentParsingError, ParsedChunk, ParsedDocument
+from app.runtime import DEFAULT_ACQUIRE_TIMEOUT_SECONDS, ParseLimiter, ParserProvider
+from app.uploads import (
+    check_content_matches,
+    check_extension,
+    read_bounded,
+    sanitize_filename,
+    staged_file,
 )
 
 _logger = logging.getLogger(__name__)
@@ -36,26 +37,85 @@ class ParseDocumentResponse(BaseModel):
     chunks: list[ParsedChunk]
 
 
-_cached_parser: DocumentParser | None = None
+@dataclass(frozen=True, slots=True)
+class DocAppOverrides:
+    """Optional dependency overrides for constructing an isolated document service app."""
+
+    settings: DocSettings | None = None
+    parser: DocumentParser | None = None
+    parser_factory: Callable[[DocSettings], DocumentParser] | None = None
+    parse_limiter: ParseLimiter | None = None
+    acquire_timeout_seconds: float | None = None
 
 
-def get_parser(settings: Annotated[DocSettings, Depends(get_doc_settings)]) -> DocumentParser:
-    """Return a lazily-initialized singleton Docling parser."""
-    global _cached_parser
-    if _cached_parser is None:
-        converter = build_document_converter(settings)
-        chunker = build_chunker(settings)
-        _cached_parser = DoclingDocumentParser(converter=converter, chunker=chunker)
-    return _cached_parser
+def get_settings(request: Request) -> DocSettings:
+    """Return the document service settings attached to the current app."""
+    return cast("DocSettings", request.app.state.settings)
 
 
-def create_app() -> FastAPI:
-    """Create and configure the document service FastAPI app."""
+def get_parser_provider(request: Request) -> ParserProvider:
+    """Return the per-app singleton document parser provider."""
+    return cast("ParserProvider", request.app.state.parser_provider)
+
+
+def get_parse_limiter(request: Request) -> ParseLimiter:
+    """Return the per-app concurrency limiter."""
+    return cast("ParseLimiter", request.app.state.parse_limiter)
+
+
+def _resolve_parser_provider(
+    settings: DocSettings,
+    overrides: DocAppOverrides | None,
+) -> ParserProvider:
+    if overrides is not None and overrides.parser is not None:
+        fixed_parser = overrides.parser
+        return ParserProvider(settings=settings, parser_factory=lambda _s: fixed_parser)
+    factory = overrides.parser_factory if overrides is not None else None
+    return ParserProvider(settings=settings, parser_factory=factory)
+
+
+def _resolve_parse_limiter(
+    settings: DocSettings,
+    overrides: DocAppOverrides | None,
+) -> ParseLimiter:
+    if overrides is not None and overrides.parse_limiter is not None:
+        return overrides.parse_limiter
+    timeout = (
+        overrides.acquire_timeout_seconds
+        if overrides is not None and overrides.acquire_timeout_seconds is not None
+        else DEFAULT_ACQUIRE_TIMEOUT_SECONDS
+    )
+    return ParseLimiter(
+        max_concurrency=settings.doc_max_concurrency,
+        acquire_timeout_seconds=timeout,
+    )
+
+
+def create_app(overrides: DocAppOverrides | None = None) -> FastAPI:
+    """Create and configure the document service FastAPI application."""
+    settings = (
+        overrides.settings
+        if overrides is not None and overrides.settings is not None
+        else get_doc_settings()
+    )
+
     application = FastAPI(
         title="agentic-doc-starter Document Service",
         version="0.1.0",
         description="Docling parsing, OCR pinning, and provenance-preserving chunking.",
+        responses={
+            413: {"model": ErrorResponse},
+            415: {"model": ErrorResponse},
+            422: {"model": ErrorResponse},
+            500: {"model": ErrorResponse},
+            503: {"model": ErrorResponse},
+        },
     )
+    application.state.settings = settings
+    application.state.parser_provider = _resolve_parser_provider(settings, overrides)
+    application.state.parse_limiter = _resolve_parse_limiter(settings, overrides)
+
+    install_error_handlers(application)
 
     @application.get("/health")
     def health() -> dict[str, str]:
@@ -65,38 +125,29 @@ def create_app() -> FastAPI:
     @application.post("/api/v1/parse", response_model=ParseDocumentResponse)
     async def parse_upload(
         file: Annotated[UploadFile, File()],
-        settings: Annotated[DocSettings, Depends(get_doc_settings)],
-        parser: Annotated[DocumentParser, Depends(get_parser)],
+        app_settings: Annotated[DocSettings, Depends(get_settings)],
+        provider: Annotated[ParserProvider, Depends(get_parser_provider)],
+        limiter: Annotated[ParseLimiter, Depends(get_parse_limiter)],
     ) -> ParseDocumentResponse:
-        """Validate extension & size, stage safely, and parse with Docling."""
-        safe_name = Path(file.filename or "upload.bin").name
-        suffix = Path(safe_name).suffix.lower()
-        if suffix not in SUPPORTED_EXTENSIONS:
-            raise HTTPException(
-                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-                detail=f"Unsupported file extension '{suffix}'.",
-            )
-
-        raw_bytes = await file.read(settings.doc_max_upload_bytes + 1)
-        if len(raw_bytes) > settings.doc_max_upload_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail="Uploaded file exceeds configured size limit.",
-            )
+        """Validate extension, size, and content, stage safely, and parse with bounded concurrency."""
+        extension = check_extension(file.filename)
+        safe_name = sanitize_filename(file.filename)
+        raw_bytes = await read_bounded(file, app_settings.doc_max_upload_bytes)
+        check_content_matches(extension, raw_bytes)
 
         digest = hashlib.sha256(raw_bytes).hexdigest()
-        with tempfile.TemporaryDirectory(prefix="starter-doc-") as tmp_dir:
-            staged_path = Path(tmp_dir) / f"document{suffix}"
-            staged_path.write_bytes(raw_bytes)
-            try:
-                parsed = parser.parse(staged_path)
-            except DocumentParsingError as exc:
-                # The exception text can contain the staged temp path; log its type only.
-                _logger.warning("document parse failed: %s", type(exc.__cause__ or exc).__name__)
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="DOCUMENT_PARSE_FAILED",
-                ) from exc
+
+        def _stage_and_parse() -> ParsedDocument:
+            parser = provider.get()
+            with staged_file(raw_bytes, extension) as staged_path:
+                return parser.parse(staged_path)
+
+        try:
+            parsed = await limiter.run(_stage_and_parse)
+        except DocumentParsingError as exc:
+            # The exception text can contain the staged temp path; log its type only.
+            _logger.warning("document parse failed: %s", type(exc.__cause__ or exc).__name__)
+            raise DocumentParseFailed from exc
 
         return ParseDocumentResponse(
             filename=safe_name,
