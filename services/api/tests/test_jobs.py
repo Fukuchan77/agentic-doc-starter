@@ -434,3 +434,318 @@ def test_list_awaiting_omits_jobs_that_already_have_a_decision() -> None:
         )
 
     assert repo.list_awaiting("t1") == ()
+
+
+def _make_app_and_repos():
+    from fastapi.testclient import TestClient
+
+    from app.config.settings import Settings
+    from app.hitl.ledger import InMemoryAuditLedgerRepository, LedgerDraft
+    from app.main import AppOverrides, create_app
+
+    job_repo = InMemoryJobRepository()
+    ledger_repo = InMemoryAuditLedgerRepository()
+    app = create_app(
+        AppOverrides(
+            settings=Settings(app_env="local", access_guard="dev_headers"),
+            job_repo=job_repo,
+            ledger_repo=ledger_repo,
+        )
+    )
+    return TestClient(app), job_repo, ledger_repo, LedgerDraft
+
+
+def _hdrs(tenant: str, actor: str, roles: str) -> dict[str, str]:
+    return {
+        "X-Dev-Tenant-Id": tenant,
+        "X-Dev-Actor-Id": actor,
+        "X-Dev-Roles": roles,
+    }
+
+
+def test_job_routes_register_idempotency_and_validation() -> None:
+    client, _, _, _ = _make_app_and_repos()
+    job_id = uuid4()
+    payload = {
+        "job_id": str(job_id),
+        "tenant_id": "tenant-a",
+        "document_sha256": "a" * 64,
+        "document_blob_uri": _make_uri("tenant-a", job_id),
+        "subtotal_amount": "100000",
+        "tax_amount": "10000",
+        "total_amount": "110000",
+    }
+
+    res1 = client.post(
+        "/api/v1/jobs",
+        json=payload,
+        headers={**_hdrs("tenant-a", "req-1", "requester"), "Idempotency-Key": "idem-0001"},
+    )
+    assert res1.status_code == 201
+    assert res1.headers["cache-control"] == "no-store"
+    assert res1.json() == {"job_id": str(job_id), "created": True, "dispatched": False}
+
+    # Replay with same key returns 200 and original job_id
+    other_id = uuid4()
+    res2 = client.post(
+        "/api/v1/jobs",
+        json={
+            **payload,
+            "job_id": str(other_id),
+            "document_blob_uri": _make_uri("tenant-a", other_id),
+        },
+        headers={**_hdrs("tenant-a", "req-1", "requester"), "Idempotency-Key": "idem-0001"},
+    )
+    assert res2.status_code == 200
+    assert res2.json() == {"job_id": str(job_id), "created": False, "dispatched": False}
+
+    # Invalid Idempotency-Key (7 chars) -> 422
+    res_bad_key = client.post(
+        "/api/v1/jobs",
+        json=payload,
+        headers={**_hdrs("tenant-a", "req-1", "requester"), "Idempotency-Key": "short12"},
+    )
+    assert res_bad_key.status_code == 422
+    assert res_bad_key.json()["code"] == "VALIDATION_FAILED"
+
+    # Tenant mismatch -> 403
+    res_tenant = client.post(
+        "/api/v1/jobs",
+        json={**payload, "tenant_id": "tenant-b"},
+        headers={**_hdrs("tenant-a", "req-1", "requester"), "Idempotency-Key": "idem-0002"},
+    )
+    assert res_tenant.status_code == 403
+    assert res_tenant.json()["code"] == "TENANT_MISMATCH"
+
+    # Approver-only role -> 403
+    res_role = client.post(
+        "/api/v1/jobs",
+        json=payload,
+        headers={**_hdrs("tenant-a", "appr-1", "approver"), "Idempotency-Key": "idem-0003"},
+    )
+    assert res_role.status_code == 403
+    assert res_role.json()["code"] == "FORBIDDEN_ROLE"
+
+
+def test_job_routes_dispatched_and_get_hide_tokens() -> None:
+    client, job_repo, _, _ = _make_app_and_repos()
+    job_id = uuid4()
+    secret_token = "s" * 43
+    client.post(
+        "/api/v1/jobs",
+        json={
+            "job_id": str(job_id),
+            "tenant_id": "tenant-a",
+            "document_sha256": "a" * 64,
+            "document_blob_uri": _make_uri("tenant-a", job_id),
+            "subtotal_amount": "100000",
+            "tax_amount": "10000",
+            "total_amount": "110000",
+        },
+        headers={**_hdrs("tenant-a", "req-1", "requester"), "Idempotency-Key": "idem-disp-1"},
+    )
+
+    # Other user in same tenant -> 404
+    res_other = client.post(
+        f"/api/v1/jobs/{job_id}/dispatched",
+        headers=_hdrs("tenant-a", "req-2", "requester"),
+    )
+    assert res_other.status_code == 404
+
+    # Other tenant -> 404
+    res_cross = client.post(
+        f"/api/v1/jobs/{job_id}/dispatched",
+        headers=_hdrs("tenant-b", "req-1", "requester"),
+    )
+    assert res_cross.status_code == 404
+
+    # Owner -> 204
+    res_ok = client.post(
+        f"/api/v1/jobs/{job_id}/dispatched",
+        headers=_hdrs("tenant-a", "req-1", "requester"),
+    )
+    assert res_ok.status_code == 204
+    assert res_ok.headers["cache-control"] == "no-store"
+
+    # Attach proposal and secret token, verify GET omits approval_token
+    job_repo.transition("tenant-a", job_id, JobStatus.PARSING)
+    job_repo.transition("tenant-a", job_id, JobStatus.ANALYZING)
+    job_repo.attach_proposal("tenant-a", job_id, _make_proposal(job_id), secret_token)
+    job_repo.transition("tenant-a", job_id, JobStatus.AWAITING_APPROVAL)
+
+    res_get = client.get(
+        f"/api/v1/jobs/{job_id}",
+        headers=_hdrs("tenant-a", "req-1", "requester"),
+    )
+    assert res_get.status_code == 200
+    assert res_get.headers["cache-control"] == "no-store"
+    assert "approval_token" not in res_get.text
+    assert secret_token not in res_get.text
+    body = res_get.json()
+    assert body["status"] == "awaiting_approval"
+    assert body["requires_hitl"] is True
+    assert body["awaiting_since"] is not None
+
+    # Cross-tenant and unknown GET -> 404
+    assert (
+        client.get(
+            f"/api/v1/jobs/{job_id}",
+            headers=_hdrs("tenant-b", "req-1", "requester"),
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            f"/api/v1/jobs/{uuid4()}",
+            headers=_hdrs("tenant-a", "req-1", "requester"),
+        ).status_code
+        == 404
+    )
+
+
+def test_job_routes_status_and_commit_enforce_ledger_and_transitions() -> None:
+    client, job_repo, ledger_repo, ledger_draft_cls = _make_app_and_repos()
+    job_id = uuid4()
+    job_repo.register(
+        job_id=job_id,
+        tenant_id="tenant-a",
+        requester_id="req-1",
+        idempotency_key="idem-status-1",
+        document_sha256="a" * 64,
+        document_blob_uri=_make_uri("tenant-a", job_id),
+        subtotal_amount=Decimal("100000"),
+        tax_amount=Decimal("10000"),
+        total_amount=Decimal("110000"),
+    )
+    wf = _hdrs("tenant-a", "worker-1", "workflow")
+
+    # queued -> completed rejected (both by /status rule and state machine)
+    assert (
+        client.post(
+            f"/api/v1/jobs/{job_id}/status", json={"status": "completed"}, headers=wf
+        ).status_code
+        == 409
+    )
+
+    # failed without failure details -> 422
+    assert (
+        client.post(
+            f"/api/v1/jobs/{job_id}/status", json={"status": "failed"}, headers=wf
+        ).status_code
+        == 422
+    )
+    # failed with 501-char message -> 422
+    assert (
+        client.post(
+            f"/api/v1/jobs/{job_id}/status",
+            json={
+                "status": "failed",
+                "failure": {"code": "DOCUMENT_PARSE_FAILED", "message": "x" * 501},
+            },
+            headers=wf,
+        ).status_code
+        == 422
+    )
+
+    # Advance to analyzing; commit without proposal -> 409 JOB_NOT_READY
+    assert (
+        client.post(
+            f"/api/v1/jobs/{job_id}/status", json={"status": "parsing"}, headers=wf
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/jobs/{job_id}/status", json={"status": "analyzing"}, headers=wf
+        ).status_code
+        == 200
+    )
+    res_no_prop = client.post(f"/api/v1/jobs/{job_id}/commit", headers=wf)
+    assert res_no_prop.status_code == 409
+    assert res_no_prop.json()["code"] == "JOB_NOT_READY"
+
+    # Attach proposal and enter awaiting_approval
+    job_repo.attach_proposal("tenant-a", job_id, _make_proposal(job_id), "t" * 43)
+    res_await = client.post(
+        f"/api/v1/jobs/{job_id}/status",
+        json={"status": "awaiting_approval"},
+        headers=wf,
+    )
+    assert res_await.status_code == 200
+    assert res_await.json()["awaiting_since"] is not None
+
+    # /status rejected without ledger entry -> 409
+    assert (
+        client.post(
+            f"/api/v1/jobs/{job_id}/status", json={"status": "rejected"}, headers=wf
+        ).status_code
+        == 409
+    )
+    # /status completed even from awaiting_approval -> 409
+    assert (
+        client.post(
+            f"/api/v1/jobs/{job_id}/status", json={"status": "completed"}, headers=wf
+        ).status_code
+        == 409
+    )
+    # commit without approved ledger entry -> 409
+    assert client.post(f"/api/v1/jobs/{job_id}/commit", headers=wf).status_code == 409
+
+    # commit with only rejected entry -> 409
+    rej_job = uuid4()
+    job_repo.register(
+        job_id=rej_job,
+        tenant_id="tenant-a",
+        requester_id="req-1",
+        idempotency_key="idem-rej-0001",
+        document_sha256="b" * 64,
+        document_blob_uri=_make_uri("tenant-a", rej_job),
+        subtotal_amount=Decimal("100"),
+        tax_amount=Decimal("10"),
+        total_amount=Decimal("110"),
+    )
+    for st in (JobStatus.PARSING, JobStatus.ANALYZING):
+        job_repo.transition("tenant-a", rej_job, st)
+    job_repo.attach_proposal("tenant-a", rej_job, _make_proposal(rej_job), "u" * 43)
+    job_repo.transition("tenant-a", rej_job, JobStatus.AWAITING_APPROVAL)
+    ledger_repo.append(
+        ledger_draft_cls(
+            job_id=str(rej_job),
+            tenant_id="tenant-a",
+            requester_id="req-1",
+            approver_id="appr-1",
+            decision="rejected",
+        )
+    )
+    assert client.post(f"/api/v1/jobs/{rej_job}/commit", headers=wf).status_code == 409
+    assert (
+        client.post(
+            f"/api/v1/jobs/{rej_job}/status", json={"status": "rejected"}, headers=wf
+        ).status_code
+        == 200
+    )
+
+    # Approve job_id in ledger -> commit succeeds (created=True), then idempotent (created=False)
+    ledger_repo.append(
+        ledger_draft_cls(
+            job_id=str(job_id),
+            tenant_id="tenant-a",
+            requester_id="req-1",
+            approver_id="appr-1",
+            decision="approved",
+        )
+    )
+    res_commit1 = client.post(f"/api/v1/jobs/{job_id}/commit", headers=wf)
+    assert res_commit1.status_code == 200
+    assert res_commit1.headers["cache-control"] == "no-store"
+    assert res_commit1.json()["created"] is True
+
+    res_get = client.get(f"/api/v1/jobs/{job_id}", headers=wf)
+    assert res_get.json()["status"] == "completed"
+
+    res_commit2 = client.post(f"/api/v1/jobs/{job_id}/commit", headers=wf)
+    assert res_commit2.status_code == 200
+    assert res_commit2.json()["created"] is False
+
+    # Missing job on commit -> 404
+    assert client.post(f"/api/v1/jobs/{uuid4()}/commit", headers=wf).status_code == 404

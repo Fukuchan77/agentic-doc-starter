@@ -2,27 +2,27 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING
 
-from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi import FastAPI, Request, Response
 
-from app.auth.context import RequestContext, ensure_same_tenant, require_context
 from app.auth.guard import AccessGuard, build_access_guard
 from app.config.settings import Settings
-from app.dependencies import get_ledger, get_settings
-from app.errors import DomainError, register_error_handlers, unexpected_error_response
-from app.hitl.ledger import InMemoryAuditLedger, SeparationOfDutiesError, TokenReplayError
-from app.models.contracts import (
-    AnalyzeDocumentRequest,
-    ApprovalDecisionRequest,
-    ApprovalDecisionResponse,
-    DocumentProposal,
-    ErrorResponse,
-)
-from app.models.jobs import ErrorCode
-from app.rules.engine import evaluate_document_rules
+from app.errors import register_error_handlers, unexpected_error_response
+from app.hitl.approvals import ApprovalService
+from app.hitl.ledger import AuditLedgerRepository, InMemoryAuditLedgerRepository
+from app.hitl.routes import router as hitl_router
+from app.jobs.repository import InMemoryJobRepository, JobRepository
+from app.jobs.routes import router as jobs_router
+from app.models.contracts import ErrorResponse
+from app.proposals.routes import router as proposals_router
+from app.proposals.service import ProposalService
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from app.agents.document_analyzer import DocumentAnalyzer
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +31,9 @@ class AppOverrides:
 
     settings: Settings | None = None
     access_guard: AccessGuard | None = None
-    ledger: InMemoryAuditLedger | None = None
+    ledger_repo: AuditLedgerRepository | None = None
+    job_repo: JobRepository | None = None
+    analyzer: DocumentAnalyzer | None = None
 
 
 def create_app(overrides: AppOverrides | None = None) -> FastAPI:
@@ -46,10 +48,25 @@ def create_app(overrides: AppOverrides | None = None) -> FastAPI:
         if overrides is not None and overrides.access_guard is not None
         else build_access_guard(settings)
     )
-    ledger = (
-        overrides.ledger
-        if overrides is not None and overrides.ledger is not None
-        else InMemoryAuditLedger()
+    ledger_repo = (
+        overrides.ledger_repo
+        if overrides is not None and overrides.ledger_repo is not None
+        else InMemoryAuditLedgerRepository()
+    )
+    job_repo = (
+        overrides.job_repo
+        if overrides is not None and overrides.job_repo is not None
+        else InMemoryJobRepository()
+    )
+    analyzer = overrides.analyzer if overrides is not None else None
+    proposal_service = ProposalService(
+        job_repo=job_repo,
+        settings=settings,
+        analyzer=analyzer,
+    )
+    approval_service = ApprovalService(
+        job_repo=job_repo,
+        ledger_repo=ledger_repo,
     )
 
     application = FastAPI(
@@ -65,7 +82,10 @@ def create_app(overrides: AppOverrides | None = None) -> FastAPI:
     )
     application.state.settings = settings
     application.state.access_guard = access_guard
-    application.state.ledger = ledger
+    application.state.ledger_repo = ledger_repo
+    application.state.job_repo = job_repo
+    application.state.proposal_service = proposal_service
+    application.state.approval_service = approval_service
 
     @application.middleware("http")
     async def add_no_store_and_catch_unexpected(
@@ -82,98 +102,13 @@ def create_app(overrides: AppOverrides | None = None) -> FastAPI:
         return response
 
     register_error_handlers(application)
+    application.include_router(jobs_router)
+    application.include_router(proposals_router)
+    application.include_router(hitl_router)
 
     @application.get("/health")
     def health() -> dict[str, str]:
         """Liveness probe."""
         return {"status": "ok"}
-
-    @application.post(
-        "/api/v1/proposals/analyze",
-        response_model=DocumentProposal,
-        summary="Analyze extracted document payload and run deterministic gates",
-    )
-    def analyze_document(
-        payload: AnalyzeDocumentRequest,
-        ctx: Annotated[RequestContext, Depends(require_context("workflow"))],
-        app_settings: Annotated[Settings, Depends(get_settings)],
-    ) -> DocumentProposal:
-        """Produce a baseline structured proposal gated by deterministic rules."""
-        ensure_same_tenant(ctx, payload.tenant_id)
-        checks = evaluate_document_rules(
-            subtotal=payload.subtotal_amount,
-            tax=payload.tax_amount,
-            total=payload.total_amount,
-            settings=app_settings,
-        )
-        has_block = any(c.status == "block" for c in checks)
-        has_warning = any(c.status == "warning" for c in checks)
-
-        category: Literal["capital_expense", "operating_expense", "manual_review"]
-        if has_block:
-            category = "manual_review"
-            confidence = 0.50
-        elif has_warning:
-            category = "capital_expense"
-            confidence = 0.88
-        else:
-            category = "operating_expense"
-            confidence = 0.95
-
-        return DocumentProposal(
-            job_id=payload.job_id,
-            category=category,
-            subtotal_amount=payload.subtotal_amount,
-            tax_amount=payload.tax_amount,
-            total_amount=payload.total_amount,
-            summary=payload.document_text[:180].strip(),
-            confidence=confidence,
-            evidence_refs=payload.evidence_refs,
-            deterministic_checks=checks,
-            # Every proposal needs a human decision: amounts are declared by the requester
-            # and the model's confidence must not be able to skip approval.
-            requires_hitl=True,
-        )
-
-    @application.post(
-        "/api/v1/approvals/decide",
-        response_model=ApprovalDecisionResponse,
-        summary="Record an audited HITL decision with SoD and single-use token verification",
-    )
-    def decide_approval(
-        payload: ApprovalDecisionRequest,
-        ctx: Annotated[RequestContext, Depends(require_context("approver"))],
-        app_ledger: Annotated[InMemoryAuditLedger, Depends(get_ledger)],
-    ) -> ApprovalDecisionResponse:
-        """Enforce Separation of Duties and single-use approval token consumption."""
-        ensure_same_tenant(ctx, payload.tenant_id)
-        try:
-            entry = app_ledger.record_decision(
-                job_id=str(payload.job_id),
-                tenant_id=payload.tenant_id,
-                requester_id=payload.requester_id,
-                approver_id=payload.approver_id,
-                decision=payload.decision,
-                approval_token=payload.approval_token,
-            )
-        except SeparationOfDutiesError as exc:
-            raise DomainError(
-                code=ErrorCode.SEPARATION_OF_DUTIES_VIOLATION,
-                status=status.HTTP_403_FORBIDDEN,
-                message="Requester cannot approve their own job.",
-            ) from exc
-        except TokenReplayError as exc:
-            raise DomainError(
-                code=ErrorCode.APPROVAL_TOKEN_REPLAYED,
-                status=status.HTTP_409_CONFLICT,
-                message="Approval token was already used.",
-            ) from exc
-
-        return ApprovalDecisionResponse(
-            job_id=payload.job_id,
-            decision=entry.decision,
-            ledger_hash=entry.entry_hash,
-            recorded_at=entry.recorded_at,
-        )
 
     return application

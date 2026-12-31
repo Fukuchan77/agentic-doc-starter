@@ -154,8 +154,6 @@ def test_approval_decision_request_enforces_token_and_comment_bounds() -> None:
     base = {
         "job_id": uuid4(),
         "tenant_id": "tenant-a",
-        "requester_id": "req-1",
-        "approver_id": "app-1",
         "decision": "approved",
         "approval_token": "a" * 16,
     }
@@ -170,6 +168,12 @@ def test_approval_decision_request_enforces_token_and_comment_bounds() -> None:
 
     with pytest.raises(ValidationError):
         ApprovalDecisionRequest.model_validate(base | {"comment": "c" * 1001})
+
+    with pytest.raises(ValidationError):
+        ApprovalDecisionRequest.model_validate(base | {"requester_id": "req-1"})
+
+    with pytest.raises(ValidationError):
+        ApprovalDecisionRequest.model_validate(base | {"approver_id": "app-1"})
 
 
 def test_document_proposal_summary_enforces_max_length_200() -> None:

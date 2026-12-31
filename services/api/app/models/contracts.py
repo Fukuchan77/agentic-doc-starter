@@ -113,12 +113,10 @@ class DocumentProposal(BaseModel):
 class ApprovalDecisionRequest(BaseModel):
     """HITL approval or rejection command enforcing Separation of Duties."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     job_id: UUID
     tenant_id: str = Field(min_length=1)
-    requester_id: str = Field(min_length=1)
-    approver_id: str = Field(min_length=1)
     decision: Literal["approved", "rejected"]
     approval_token: str = Field(min_length=16)
     comment: str | None = Field(default=None, max_length=1000)

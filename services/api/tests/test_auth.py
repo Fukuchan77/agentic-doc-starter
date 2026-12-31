@@ -61,8 +61,6 @@ def _approval_payload(
     return {
         "job_id": job_id or str(uuid4()),
         "tenant_id": tenant_id,
-        "requester_id": "user-a",
-        "approver_id": "manager-b",
         "decision": "approved",
         "approval_token": approval_value or "tok_single_use_1234567890",
     }
@@ -303,19 +301,73 @@ def test_custom_access_guard_protocol_override_changes_context() -> None:
     assert response.json() == {"tenant_id": "tenant-from-fake", "actor_id": "oidc-user-42"}
 
     # Analyze endpoint also uses the injected guard without business code changes.
+    # Registering is not done for the random job_id, so 404 proves auth+tenant passed.
     analyze_res = client.post(
         "/api/v1/proposals/analyze",
         json=_analyze_payload(tenant_id="tenant-from-fake"),
     )
-    assert analyze_res.status_code == 200
+    assert analyze_res.status_code == 404
+    assert analyze_res.json()["code"] == "JOB_NOT_FOUND"
 
 
 def test_create_app_instances_have_isolated_ledger_state() -> None:
-    client_a = TestClient(create_app())
-    client_b = TestClient(create_app())
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.jobs.repository import InMemoryJobRepository
+    from app.models.contracts import DeterministicCheck, DocumentProposal, EvidenceBoundingBox
+    from app.models.jobs import JobStatus
+
+    job_id = str(uuid4())
+    token = "tok_isolated_state_123456"
+
+    def _make_client() -> TestClient:
+        jobs = InMemoryJobRepository()
+        jid = UUID(job_id)
+        jobs.register(
+            job_id=jid,
+            tenant_id="tenant-local",
+            requester_id="user-a",
+            idempotency_key=f"idem-{job_id}",
+            document_sha256="a" * 64,
+            document_blob_uri=f"blob://documents/tenant-local/{job_id}/document.pdf",
+            subtotal_amount=Decimal("100"),
+            tax_amount=Decimal("10"),
+            total_amount=Decimal("110"),
+        )
+        jobs.transition("tenant-local", jid, JobStatus.PARSING)
+        jobs.transition("tenant-local", jid, JobStatus.ANALYZING)
+        jobs.attach_proposal(
+            "tenant-local",
+            jid,
+            DocumentProposal(
+                job_id=jid,
+                category="operating_expense",
+                subtotal_amount=Decimal("100"),
+                tax_amount=Decimal("10"),
+                total_amount=Decimal("110"),
+                summary="Summary",
+                confidence=0.9,
+                evidence_refs=[
+                    EvidenceBoundingBox(
+                        page_number=1, x0=0.1, y0=0.1, x1=0.5, y1=0.2, snippet="110"
+                    )
+                ],
+                deterministic_checks=[
+                    DeterministicCheck(rule_code="AMOUNT_TOTAL_MATCH", status="pass", message="ok")
+                ],
+                requires_hitl=True,
+            ),
+            token,
+        )
+        jobs.transition("tenant-local", jid, JobStatus.AWAITING_APPROVAL)
+        return TestClient(create_app(AppOverrides(job_repo=jobs)))
+
+    client_a = _make_client()
+    client_b = _make_client()
 
     headers = dev_headers(tenant_id="tenant-local", actor_id="manager-b", roles="approver")
-    payload = _approval_payload(approval_value="tok_isolated_state_123456")
+    payload = _approval_payload(job_id=job_id, approval_value=token)
 
     first_a = client_a.post("/api/v1/approvals/decide", headers=headers, json=payload)
     assert first_a.status_code == 200

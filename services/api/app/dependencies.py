@@ -9,7 +9,10 @@ from fastapi import Request  # noqa: TC002 - evaluated at runtime by FastAPI dep
 if TYPE_CHECKING:
     from app.auth.guard import AccessGuard
     from app.config.settings import Settings
-    from app.hitl.ledger import InMemoryAuditLedger
+    from app.hitl.approvals import ApprovalService
+    from app.hitl.ledger import AuditLedgerRepository
+    from app.jobs.repository import JobRepository
+    from app.proposals.service import ProposalService
 
 
 def get_settings(request: Request) -> Settings:
@@ -24,7 +27,25 @@ def get_access_guard(request: Request) -> AccessGuard:
     return guard
 
 
-def get_ledger(request: Request) -> InMemoryAuditLedger:
-    """Return the audit ledger bound to the current application."""
-    ledger: InMemoryAuditLedger = request.app.state.ledger
-    return ledger
+def get_ledger_repo(request: Request) -> AuditLedgerRepository:
+    """Return the append-only audit ledger repository bound to the current application."""
+    repo: AuditLedgerRepository = request.app.state.ledger_repo
+    return repo
+
+
+def get_job_repo(request: Request) -> JobRepository:
+    """Return the job repository bound to the current application."""
+    repo: JobRepository = request.app.state.job_repo
+    return repo
+
+
+def get_proposal_service(request: Request) -> ProposalService:
+    """Return the proposal service bound to the current application."""
+    service: ProposalService = request.app.state.proposal_service
+    return service
+
+
+def get_approval_service(request: Request) -> ApprovalService:
+    """Return the approval service bound to the current application."""
+    service: ApprovalService = request.app.state.approval_service
+    return service
