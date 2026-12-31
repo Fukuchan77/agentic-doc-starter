@@ -93,6 +93,11 @@ def test_analyze_endpoint_returns_422_for_invalid_money_str(invalid: object) -> 
     client = TestClient(create_app())
     response = client.post(
         "/api/v1/proposals/analyze",
+        headers={
+            "X-Dev-Tenant-Id": "tenant-local",
+            "X-Dev-Actor-Id": "workflow-bot",
+            "X-Dev-Roles": "workflow",
+        },
         json={
             "job_id": str(uuid4()),
             "tenant_id": "tenant-local",
