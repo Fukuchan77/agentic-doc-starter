@@ -14,7 +14,7 @@ from app.hitl.approvals import ApprovalService  # noqa: TC001 - runtime FastAPI 
 from app.hitl.chain import verify
 from app.hitl.ledger import AuditLedgerRepository  # noqa: TC001 - runtime FastAPI DI
 from app.jobs.repository import JobRepository  # noqa: TC001 - runtime FastAPI DI
-from app.models.contracts import ApprovalDecisionRequest, ApprovalDecisionResponse
+from app.models.contracts import ApprovalDecisionRequest, ApprovalDecisionResponse, ErrorResponse
 from app.models.jobs import (
     ErrorCode,
     IntegrityReport,
@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api/v1", tags=["hitl"])
 @router.post(
     "/approvals/decide",
     response_model=ApprovalDecisionResponse,
+    responses={409: {"model": ErrorResponse}},
     summary="Record an audited HITL decision with SoD and single-use token verification",
 )
 def decide_approval(

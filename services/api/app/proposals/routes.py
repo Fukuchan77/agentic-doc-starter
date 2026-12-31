@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 
 from app.auth.context import RequestContext, ensure_same_tenant, require_context
 from app.dependencies import get_proposal_service
-from app.models.contracts import AnalyzeDocumentRequest, DocumentProposal
+from app.models.contracts import AnalyzeDocumentRequest, DocumentProposal, ErrorResponse
 from app.proposals.service import ProposalService  # noqa: TC001 - runtime FastAPI DI
 
 router = APIRouter(prefix="/api/v1/proposals", tags=["proposals"])
@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/v1/proposals", tags=["proposals"])
 @router.post(
     "/analyze",
     response_model=DocumentProposal,
+    responses={409: {"model": ErrorResponse}},
     summary="Analyze extracted document payload and run deterministic gates",
 )
 async def analyze_document(

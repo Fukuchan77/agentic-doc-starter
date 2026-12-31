@@ -13,6 +13,7 @@ from app.dependencies import get_job_repo, get_ledger_repo
 from app.errors import DomainError
 from app.hitl.ledger import AuditLedgerRepository  # noqa: TC001 - runtime FastAPI DI
 from app.jobs.repository import JobRepository  # noqa: TC001 - runtime FastAPI DI
+from app.models.contracts import ErrorResponse
 from app.models.jobs import (
     CommitResponse,
     ErrorCode,
@@ -58,7 +59,7 @@ def _to_status_response(record: JobRecord) -> JobStatusResponse:
     "",
     response_model=RegisterJobResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={200: {"model": RegisterJobResponse}},
+    responses={200: {"model": RegisterJobResponse}, 409: {"model": ErrorResponse}},
     summary="Register a new document review job idempotently",
 )
 def register_job(
@@ -141,6 +142,7 @@ def get_job(
 @router.post(
     "/{job_id}/status",
     response_model=JobStatusResponse,
+    responses={409: {"model": ErrorResponse}},
     summary="Advance a job to a new lifecycle state",
 )
 def update_job_status(
@@ -184,6 +186,7 @@ def update_job_status(
 @router.post(
     "/{job_id}/commit",
     response_model=CommitResponse,
+    responses={409: {"model": ErrorResponse}},
     summary="Commit an approved job at most once",
 )
 def commit_job(

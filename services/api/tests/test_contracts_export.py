@@ -150,6 +150,25 @@ def test_openapi_schema_defines_money_fields_as_pattern_strings() -> None:
             )
 
 
+def test_openapi_declares_409_exactly_where_a_conflict_is_returned() -> None:
+    paths = create_app().openapi()["paths"]
+    declared = {
+        (method, path): operation["responses"]["409"]["content"]["application/json"]["schema"]
+        for path, operations in paths.items()
+        for method, operation in operations.items()
+        if "409" in operation["responses"]
+    }
+    assert set(declared) == {
+        ("post", "/api/v1/jobs"),
+        ("post", "/api/v1/jobs/{job_id}/status"),
+        ("post", "/api/v1/jobs/{job_id}/commit"),
+        ("post", "/api/v1/proposals/analyze"),
+        ("post", "/api/v1/approvals/decide"),
+    }
+    for route, schema in declared.items():
+        assert schema == {"$ref": "#/components/schemas/ErrorResponse"}, route
+
+
 def test_approval_decision_request_enforces_token_and_comment_bounds() -> None:
     base = {
         "job_id": uuid4(),
