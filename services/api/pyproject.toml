@@ -78,6 +78,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 env = ["HF_HUB_OFFLINE=1"]
 filterwarnings = ["error::DeprecationWarning"]
+addopts = ["--cov=app", "--cov-branch", "--cov-fail-under=80"]
 
 [tool.coverage.run]
 source = ["app"]
