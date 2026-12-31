@@ -47,7 +47,7 @@ _Depends:_ 1
 _Requirements:_ 4.12, 5.1, 5.2, 5.3, 5.4, 5.6, 5.7, 5.9, 6.10, 9.1, 9.2, 9.3, 9.4, 9.10, 11.3, 11.4, 11.5, 11.9, 12.5
 _Traces:_ REQ-005, REQ-009, REQ-011, DES-C1, DES-C9, DES-C11
 
-- [ ] 2.1 Agent API の設定検証・テスト基盤を整える（許可リスト、`127.0.0.1` 宛先、RAM プロファイル、スキップ 0、カバレッジ下限）
+- [x] 2.1 Agent API の設定検証・テスト基盤を整える（許可リスト、`127.0.0.1` 宛先、RAM プロファイル、スキップ 0、カバレッジ下限）
   _Boundary:_ `services/api/app/config/settings.py`, `services/api/pyproject.toml`, `services/api/tests/conftest.py`, `services/api/tests/test_settings.py`
   _Depends:_ 1.1, 1.2
   _Requirements:_ 4.12, 9.1, 9.2, 9.3, 9.4, 9.10, 11.3, 11.4, 11.5, 11.9, 12.5
@@ -70,7 +70,8 @@ _Traces:_ REQ-005, REQ-009, REQ-011, DES-C1, DES-C9, DES-C11
   _Prove:_ 欠落ヘッダーで 401 → 欠落検査を削除する; 不正文字の 401 → 正規表現検査を削除する; 未知ロールの 401 → ロール検証を削除する; ロール不足の 403 → ロール照合を常に通す; 「いずれか 1 つ」 → 全ロール必須（`all`）に変える; テナント不一致の 403 → `ensure_same_tenant` を常に通す; 本番でのスタブ拒否 → `app_env` 検査を削除する; local で未設定のとき拒否 → 未設定をスタブ扱いにする; Protocol 差し替え → 業務コードがスタブ具象型を直接参照するように変える; 状態の独立 → 台帳をモジュールグローバルに戻す; import で組み立てない → `app = create_app()` をモジュールに戻す（`ACCESS_GUARD` のない別プロセスの import テストが赤になる）; 既存エンドポイントのガード → 分析ルートの依存を外す
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- ローカル URL の `127.0.0.1` 検査はアクティブなローカルプロバイダ（`ollama`/`mlx`）に対してのみ実行するため、クラウドプロファイル（`azure:`・`anthropic:`・`google:`）は環境変数のみで受理される。
+- スキップ 0 フック（`pytest_sessionfinish`）の検証出力（一時 `@pytest.mark.skip` テスト配置時）: フックあり → 終了コード 1（`65 passed, 1 skipped in 0.51s`, `Total coverage: 86.17%`）、フック削除時 → 終了コード 0（`65 passed, 1 skipped in 0.49s`, `Total coverage: 86.17%`）。
 
 ## 3. Agent API：契約モデルと契約出力
 
@@ -79,7 +80,7 @@ _Depends:_ 1
 _Requirements:_ 4.10, 5.5, 8.1, 8.2, 8.8, 8.9
 _Traces:_ REQ-004, REQ-005, REQ-008, DES-C6
 
-- [ ] 3.1 契約モデルを定める（`MoneyStr` の入力制約、`FailedSseEvent`、ジョブ系モデルと列挙）
+- [x] 3.1 契約モデルを定める（`MoneyStr` の入力制約、`FailedSseEvent`、ジョブ系モデルと列挙）
   _Boundary:_ `services/api/app/models/contracts.py`, `services/api/app/models/jobs.py`, `services/api/tests/test_contracts_export.py`, `packages/schemas/src/generated/`
   _Depends:_ 1.2
   _Requirements:_ 4.10, 5.5, 8.8, 8.9
@@ -96,7 +97,8 @@ _Traces:_ REQ-004, REQ-005, REQ-008, DES-C6
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- `MoneyStr` の `PlainSerializer(..., return_type=DecimalString)` 指定により、OpenAPI のリクエスト・レスポンス両スキーマが `{"type":"string","pattern":"^-?\\d+(\\.\\d+)?$"}` を出力する。
+- `ErrorCode.APPROVAL_TOKEN_REPLAYED` / `APPROVAL_TOKEN_INVALID` には Ruff Bandit `S105` の誤検知回避のため `# noqa: S105` を付与した。
 
 ## 4. Agent API：監査台帳
 
@@ -223,26 +225,26 @@ _Depends:_ 1
 _Requirements:_ 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 3.12, 9.7, 9.8, 11.3, 11.4, 11.5, 12.5
 _Traces:_ REQ-003, REQ-009, REQ-011, DES-C7, DES-C8, DES-C9
 
-- [ ] 8.1 (P) Document Service の設定検証とテスト基盤を整える（Embedding の許可リスト、278m の上限、同時実行と RAM プロファイル、スキップ 0、カバレッジ計測）
+- [x] 8.1 (P) Document Service の設定検証とテスト基盤を整える（Embedding の許可リスト、278m の上限、同時実行と RAM プロファイル、スキップ 0、カバレッジ計測）
   _Boundary:_ `services/doc/app/config.py`, `services/doc/pyproject.toml`, `services/doc/tests/conftest.py`, `services/doc/tests/test_config.py`
   _Depends:_ 1.2
   _Requirements:_ 3.7, 3.8, 3.10, 3.11, 9.8, 11.3, 11.4, 11.5, 12.5
   _Traces:_ REQ-003, REQ-009, REQ-011, REQ-012, DES-C9
   _Done when:_ `DOCLING_OCR_ENGINE` は `tesseract`・`ocrmac` のみ受理し、`auto`・`rapidocr`・`easyocr` は `ValidationError`; `EMBEDDING_BACKEND=hf_local` と `EMBEDDING_MODEL=ibm-granite/granite-embedding-311m-multilingual-r2` の組を受理し、`f"{backend}:{model}"` が許可リストにない組（`hf_local` と `embeddinggemma`、`ollama` と `cl-nagoya/ruri-v3-310m` の取り違え、`hf_local:unknown`）は拒否; `EMBEDDING_BACKEND` は `hf_local`・`ollama` のみ受理し、`azure`・`cohere` は拒否; `ollama` と `granite-embedding:278m` で `CHUNK_MAX_TOKENS=400` は受理、`401` は拒否、`embeddinggemma` なら `1024` を受理; `CHUNK_MAX_TOKENS` は 128〜8192 で、127 と 8193 を拒否; `LOCAL_RAM_PROFILE=16gb` は `DOC_MAX_CONCURRENCY=1` を受理し `2` を拒否、`24gb` は `2` を受理し `3` を拒否、`0` はどちらも拒否; `EMBEDDING_TOKENIZERS` が許可リストの各ローカルモデルをトークナイザ ID に対応づける; 許可リストは `backend:model` 形式の集合で、`pyproject.toml` に `--cov-branch`・`HF_HUB_OFFLINE=1`・`DeprecationWarning` のエラー化があり、`conftest.py` がスキップ 1 件以上で終了コード 1 にする
   _Prove:_ OCR の固定 → `Literal` に `auto` を加える; 組の検査 → モデル単体の検査に戻す; バックエンドの限定 → `azure` を受理する; 278m の上限 → 条件の閾値を 800 にする; 128〜8192 → `ge`/`le` を外す; 16gb の同時実行 → 上限を 2 にする; 24gb の上限 → 上限を 4 にする; 0 の拒否 → `ge=1` を外す; スキップ 0 → `pytest_sessionfinish` を削除する（2.1 と同じ検証手順で確認する）
-- [ ] 8.2 (P) アップロードの検査（拡張子・サイズ・内容形式・一時ファイルの安全な配置）を実装する
+- [x] 8.2 (P) アップロードの検査（拡張子・サイズ・内容形式・一時ファイルの安全な配置）を実装する
   _Boundary:_ `services/doc/app/uploads.py`, `services/doc/app/errors.py`, `services/doc/tests/test_uploads.py`
   _Depends:_ 1.2
   _Requirements:_ 3.2, 3.3, 3.4, 3.5
   _Traces:_ REQ-003, DES-C7
   _Done when:_ 許可拡張子は `.pdf`・`.pptx`・`.xlsx`（大文字 `.PDF` も受理）で、`.docx`・`.csv`・`.html`・`.exe`・拡張子なしは 415（`UnsupportedFileType`）; 内容が拡張子と一致しない（`.pdf` の中身が `PK\x03\x04`、`.xlsx` の中身が `%PDF-`、`.xlsx` の中身が PPTX・DOCX・単なる ZIP、`.pptx` の中身が XLSX）は 415（`ContentTypeMismatch`）で、解析が呼ばれない; 本物の PDF・PPTX・XLSX は、それぞれの拡張子で通る; ZIP のエントリを並べ替えた PPTX・XLSX と、本体より前に 8 KiB を超えるエントリを置いた PPTX・XLSX も通る; `[Content_Types].xml` か本体（`ppt/presentation.xml` / `xl/workbook.xml`）の一方が欠けた ZIP と、壊れた ZIP は 415（`ContentTypeMismatch`）; 判定はエントリ名の一覧だけを読み、エントリを展開しない; `read_bounded` は上限（`DOC_MAX_UPLOAD_BYTES`）ちょうどのバイト列を受理し、上限 + 1 バイトで 413（`UploadTooLarge`）となり、ファイルから `limit + 1` バイトを超えて読まない（読み込みバイト数を記録するフェイクで確認）; クライアント指定のファイル名（`../../etc/passwd.pdf`、`a\\b.pdf`）はパスに使われず、一時ディレクトリ内の `document{ext}` に保存され、応答用の名前は `Path(name).name` を 255 文字に切り詰めたもの; 一時ディレクトリは成功時も例外時も `with` の終了で削除され、終了後にパスが存在しない
   _Prove:_ 拡張子の許可リスト → `.docx` を加える; 大文字の受理 → 小文字化を外す; 内容形式の検査 → 検査を呼ばない; OOXML の個別判定 → ZIP なら受理する; 並び順に依存しない → 先頭のエントリ名で判定する; 必須の 2 エントリ → 一方の確認を外す; 壊れた ZIP → 例外を捕捉しない; 上限ちょうどの受理 → `>` を `>=` にする; 上限 + 1 での停止 → 全体を読み込む; ファイル名をパスに使わない → 受け取った名前でファイルを作る; 名前の切り詰め → 切り詰めを外す; 一時ファイルの削除 → `TemporaryDirectory` を `mkdtemp` に変える
-- [ ] 8.3 (P) 証憑座標の生成（左上原点への変換・0〜1 の正規化・抜粋）を実装する
+- [x] 8.3 (P) 証憑座標の生成（左上原点への変換・0〜1 の正規化・抜粋）を実装する
   _Boundary:_ `services/doc/app/grounding.py`, `services/doc/tests/test_grounding.py`
   _Depends:_ 1.2
   _Requirements:_ 3.1
   _Traces:_ REQ-003, DES-C8
-  _Done when:_ ページ寸法 595×842 のページで、左下原点の bbox `l=59.5, r=297.5, b=673.6, t=757.8` は、左上原点に揃えて `x0=0.1, x1=0.5, y0=0.1, y1=0.8`（誤差 1e-9 以内）になる; 左上原点の bbox はそのまま正規化される（XLSX の例: 寸法 7×10 のシートで `l=5, t=7, r=7, b=10` は `x0=5/7, y0=0.7, x1=1.0, y1=1.0`）; 範囲外の値（`l=-5` や `r=700`）は 0.0〜1.0 に丸められる; `doc_items[].prov[]` を複数持つチャンクは項目ごとに 1 つ以上の座標を返し、`page_number` は `prov.page_no`; 寸法がないページ、`bbox` を持たない項目、`prov` が空の項目は捨てられ、架空の座標を作らない（座標 0 件のチャンクは空リスト）; `snippet` はチャンク本文の先頭 500 文字（本文が 600 文字なら 500 文字）で、500 文字以下の本文はそのまま; 結果はすべて `page_number >= 1` かつ 0〜1 の範囲
+  _Done when:_ ページ寸法 595×842 のページで、左下原点の bbox `l=59.5, r=297.5, b=673.6, t=757.8` は、左上原点に揃えて `x0=0.1, x1=0.5, y0=0.1, y1=0.2`（誤差 1e-9 以内、`b=168.4` なら `y1=0.8`）になる; 左上原点の bbox はそのまま正規化される（XLSX の例: 寸法 7×10 のシートで `l=5, t=7, r=7, b=10` は `x0=5/7, y0=0.7, x1=1.0, y1=1.0`）; 範囲外の値（`l=-5` や `r=700`）は 0.0〜1.0 に丸められる; `doc_items[].prov[]` を複数持つチャンクは項目ごとに 1 つ以上の座標を返し、`page_number` は `prov.page_no`; 寸法がないページ、`bbox` を持たない項目、`prov` が空の項目は捨てられ、架空の座標を作らない（座標 0 件のチャンクは空リスト）; `snippet` はチャンク本文の先頭 500 文字（本文が 600 文字なら 500 文字）で、500 文字以下の本文はそのまま; 結果はすべて `page_number >= 1` かつ 0〜1 の範囲
   _Prove:_ 左下原点の変換 → 原点の変換を行わない; 正規化の除数 → 幅と高さを取り違える; 範囲の丸め → 丸めを外す; ページ番号 → `page_no` を 0 起点にする; 寸法なしの除外 → 寸法 0 のページを 1 で割る; bbox なしの除外 → 既定値 0 を入れる; 抜粋の 500 文字 → 切り詰めを外す
 - [ ] 8.4 文書パーサ（座標つきの戻り値、OCR の固定、トークナイザとトークン上限）を実装する
   _Boundary:_ `services/doc/app/parsing.py`, `services/doc/app/config.py`, `services/doc/app/main.py`, `services/doc/tests/test_doc_service.py`, `services/doc/tests/test_docling_backend.py`, `services/doc/tests/test_config.py`
@@ -260,7 +262,9 @@ _Traces:_ REQ-003, REQ-009, REQ-011, DES-C7, DES-C8, DES-C9
   _Prove:_ 200 の応答項目 → `chunk_count` を実チャンク数と無関係にする; SHA-256 → 空バイト列のハッシュを返す; 許可外の拒否 → 許可拡張子に `.html` を戻す; 内容不一致の 415 → 検査を呼ばない; 413 → 上限検査を外す; 422 の固定文言 → `str(exc)` を返す; no-store → ミドルウェアを外す（各ステータスで確認）; 単一インスタンス → リクエストごとに変換器を作る; `global` 不使用 → モジュール変数に戻す; 同時実行の上限 → `CapacityLimiter` を外す; 503 → 待機のタイムアウトを無限にする; カバレッジの下限 → 下限を 0 にする
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 8.1 スキップ 0 フック（`pytest_sessionfinish`）の検証出力（`pytest tests/test_tmp_skip_probe.py -q --no-cov`）: フックあり → 終了コード 1（`1 skipped in 0.00s`）、フック削除時 → 終了コード 0（`1 skipped in 0.00s`）。`DocSettings` に `embedding_spec` と `embedding_tokenizer_id` プロパティを追加し、8.4 の `HybridChunker` から参照できるようにした。
+- 8.2 `UnsupportedFileType`・`ContentTypeMismatch`・`UploadTooLarge` は `app/errors.py`（`DomainError` サブクラス）に定義し `app/uploads.py` から再公開した。`read_bounded` は `limit + 1` バイト予算で読み取りループを制御する。
+- 8.3 `_Done when:_` の左下原点サンプル（595×842、`b=673.6, t=757.8`）は Docling の `BoundingBox.to_top_left_origin(842.0)` に照らすと `y0=(842-757.8)/842=0.1`、`y1=(842-673.6)/842=0.2` になる（`y1=0.8` は `b=168.4` に対応）。`test_grounding.py` で両方を検証している。
 
 ## 9. 契約（Zod・生成物）と共有設定
 
@@ -461,14 +465,14 @@ _Depends:_ 9
 _Requirements:_ 8.3, 9.9, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 11.1, 11.2, 11.6, 11.7, 11.8, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.9, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.7, 13.8, 14.8, 14.9, 15.2
 _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, DES-C14, DES-C19, DES-C20
 
-- [ ] 14.1 (P) `forbid-model-ids.sh` の検出範囲を広げ、違反例のテストを書く
+- [x] 14.1 (P) `forbid-model-ids.sh` の検出範囲を広げ、違反例のテストを書く
   _Boundary:_ `scripts/forbid-model-ids.sh`, `scripts/tests/test_forbid_model_ids.py`
   _Depends:_ 1.2
   _Requirements:_ 10.1, 10.6, 10.7
   _Traces:_ REQ-010, DES-C14
   _Done when:_ `--root <dir>` の一時ディレクトリで、`apps/x/a.ts` に `const m = "granite4.2:8b";`、`const m = 'granite4.2:8b';`、`` const m = `granite4.2:8b`; ``、`apps/x/b.mts` に同様の代入、`services/x/c.py` に `MODEL = "gpt-5-mini"`、`services/x/d.json` に `{"model": "claude-sonnet"}`、`services/x/e.yaml` に `model: gemini-pro`、`services/x/f.toml` に `model = "gpt-5"` を置くと、それぞれ終了コード 1 で当該ファイル名と行を出力する; 違反のない一時ディレクトリは終了コード 0 で `OK` を出力する; 除外パス（`packages/config/src/model-allowlist.ts`、`services/api/app/config/settings.py`、`services/doc/app/config.py`、`**/tests/**`、`*.spec.ts`、`packages/schemas/src/generated/`、`pnpm-lock.yaml`、`uv.lock`、`node_modules`）に同じ違反を置いても終了コード 0; 除外ごとにスクリプト内のコメントに理由が書かれている（除外パターンの数とコメント行の数が対応する）; 実リポジトリで終了コード 0
   _Prove:_ 二重引用符の検出 → 二重引用符を対象から外す; 単一引用符 → 同上; バッククォート → 同上; `.mts` → 拡張子を外す; JSON → `.json` を外す; YAML → `.yaml` を外す; TOML → `.toml` を外す; 除外の効果 → 除外を外す（除外パスのテストが赤になる）; 失敗時の出力 → 出力を空にする
-- [ ] 14.2 (P) `check-origin-policy.py` の検査対象を広げ、違反例のテストを書く
+- [x] 14.2 (P) `check-origin-policy.py` の検査対象を広げ、違反例のテストを書く
   _Boundary:_ `scripts/check-origin-policy.py`, `scripts/mlx-serve.sh`, `scripts/tests/test_check_origin_policy.py`
   _Depends:_ 1.2
   _Requirements:_ 10.2, 10.3, 10.4, 10.6, 10.7
@@ -506,7 +510,9 @@ _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 14.1 `MODEL_FAMILIES` を `gemini-[a-z0-9]` および許可済み Embedding ファミリーに拡張し、`CODE_PATTERN`（引用符内リテラル）と `DATA_PATTERN`（配列・YAML リスト含む）でコレクション構文内のハードコードも検出するようにした。`scripts/mlx-serve.sh` の除外を撤廃し、残る各除外パターンに `# Reason:` コメントを付けてテストで数の一致を検証している。
+- 14.1 検出はモデル名による照合（許可リストの系統と `check-origin-policy.py` の禁止トークン）で、それ以外の系統は検出できない。16.2 の既知の制限に記載する。コメントだけの行は対象外。
+- 14.2 `vllm-mlx` が `--tool-call-parser granite` をサポートするため、`scripts/mlx-serve.sh` の既定パーサ名を `qwen3_coder` から `granite` に変更し、除外なしでオリジン検査を通した。また、ハードコードされたモデル既定値と位置引数/`--model` 上書きを削除し、`MLX_MODEL_NAME` または `LLM_PROFILE_FAST`（`mlx:` プレフィックス）から得たモデル名を `services/api` の `Settings.validate_model_allowlist` / `ALLOWED_CHAT_MODELS` で起動前に検証するようにした。
 
 ## 15. 手動実行用テスト（Ollama/MLX・Playwright・非機能計測）
 
@@ -515,7 +521,7 @@ _Depends:_ 7, 12, 14
 _Requirements:_ 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.10, 15.11, 15.12, 15.13
 _Traces:_ REQ-015, DES-C18
 
-- [ ] 15.1 前提検査と実行・結果記録のスクリプト（`preflight.sh`・`run.sh`）を実装する
+- [x] 15.1 前提検査と実行・結果記録のスクリプト（`preflight.sh`・`run.sh`）を実装する
   _Boundary:_ `scripts/manual/preflight.sh`, `scripts/manual/run.sh`, `scripts/tests/test_manual_scripts.py`
   _Depends:_ 1.1, 1.2
   _Requirements:_ 15.3, 15.4, 15.7, 15.10, 15.12
@@ -546,7 +552,7 @@ _Traces:_ REQ-015, DES-C18
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 15.1 `preflight.sh` は macOS `vm_stat` と Linux `/proc/meminfo`（`MEMINFO_PATH` で差し替え可能）の双方を POSIX `awk` で解析する。`run.sh` は `NOT_RUN` 出力に `PASS` を一切含めず、`ollama`/`mlx` 実行時に `MANUAL_LLM_BACKEND` を設定して `uv run --directory services/api pytest manual_tests --no-cov` を呼ぶ。
 
 
 ## 16. ドキュメントとガバナンス

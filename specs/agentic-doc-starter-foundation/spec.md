@@ -238,7 +238,7 @@ _注: SSE ストリームの配信実装は次 spec（本 spec はスキーマ�
 
 **Acceptance Criteria**
 
-10.1 WHEN `forbid-model-ids` ゲートを実行する, THE リポジトリ SHALL 許可リスト正本・テスト以外の `apps/`・`packages/`・`services/` 配下で、代入形式のモデル ID リテラルを検出し、1 件でもあれば失敗する。
+10.1 WHEN `forbid-model-ids` ゲートを実行する, THE リポジトリ SHALL 許可リスト正本・テスト以外の `apps/`・`packages/`・`services/` 配下で、代入形式のモデル ID リテラル（許可リストにあるモデルの系統と、10.2 の禁止トークンを含むもの）を検出し、1 件でもあれば失敗する。コメントだけの行は対象外とする。
 10.2 WHEN `check-origin-policy` ゲートを実行する, THE リポジトリ SHALL 許可リスト正本・`.env.example`・設定ファイルに禁止オリジンのモデルトークン（`qwen`・`deepseek`・`glm-`・`bge-`・`kimi`・`yi-` など）が含まれれば失敗する。
 10.3 WHEN `check-origin-policy` ゲートを実行する, THE リポジトリ SHALL すべての `uv.lock` に禁止 OCR パッケージ（`rapidocr`・`rapidocr-onnxruntime`・`paddleocr`・`paddlepaddle`）が直接・推移的依存のいずれでも含まれれば失敗する。
 10.4 WHEN `check-origin-policy` ゲートを実行する, THE リポジトリ SHALL Document Service の初期化コードに OCR 自動選択の指定が含まれれば失敗する。
@@ -246,7 +246,7 @@ _注: SSE ストリームの配信実装は次 spec（本 spec はスキーマ�
 10.6 THE リポジトリ SHALL 各ゲートの検出能力を、意図的な違反例（禁止トークン、ハードコード ID、禁止パッケージ）を使う自動テストで検証し、違反例で失敗することを確認する。
 10.7 IF ゲートの除外対象（例外パス）が追加される, THEN THE リポジトリ SHALL 除外理由をゲートのスクリプト内に記述する。
 
-_注: 現行の `forbid-model-ids.sh` は、`.ts`/`.tsx`/`.py` に限り、`=` または `:` に続く二重引用符の文字列のみを対象にする。単一引用符・テンプレートリテラル・JSON/YAML は対象外のため、検出範囲の拡張は `/sdd-plan` で判断する。_
+_注: 検出はモデル名による照合のため、許可リストの系統にも 10.2 の禁止トークンにも当たらないモデル ID は検出できない（既知の制限）。_
 
 ### Requirement 11: ローカル完結運用とリソース上限
 
