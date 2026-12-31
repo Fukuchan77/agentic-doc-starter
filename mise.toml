@@ -30,6 +30,13 @@ bash scripts/check-prereqs.sh
 description = "Export OpenAPI & SSE schemas from services/api and generate TS types (isolated TS6)"
 run = "bash scripts/sync-contracts.sh"
 
+[tasks."contracts:check"]
+description = "Regenerate OpenAPI & SSE contracts and fail if generated files drift"
+run = """
+bash scripts/sync-contracts.sh
+git diff --exit-code packages/schemas/src/generated
+"""
+
 [tasks."lint:ts"]
 description = "Run Biome check and TypeScript 7 typecheck across JS/TS workspace"
 run = """
@@ -49,8 +56,18 @@ uv run --directory services/doc pyright
 """
 
 [tasks."test:ts"]
-description = "Run TypeScript unit and contract drift tests"
-run = "pnpm -r run test"
+description = "Run TypeScript unit and contract drift tests and enforce zero skipped/todo tests"
+run = """
+set -eu
+REPORT_DIR="$(mktemp -d)"
+trap 'rm -rf "$REPORT_DIR"' EXIT
+pnpm --filter @starter/web run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/web.json"
+pnpm --filter @starter/worker run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/worker.json"
+pnpm --filter @starter/config run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/config.json"
+pnpm --filter @starter/schemas run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/schemas.json"
+pnpm --filter @starter/service-clients run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/service-clients.json"
+node scripts/assert-no-skipped-tests.mjs "$REPORT_DIR"/*.json
+"""
 
 [tasks."test:py"]
 description = "Run hermetic Python unit tests (HF_HUB_OFFLINE=1)"
@@ -64,15 +81,36 @@ description = "Run pytest for the repository scripts in the services/api environ
 run = "uv run --directory services/api pytest --no-cov ../../scripts/tests"
 
 [tasks."guard:policy"]
-description = "Enforce no hardcoded model IDs and US/EU/JP origin/OCR policy"
+description = "Enforce no hardcoded model IDs, allowlist sync, and US/EU/JP origin/OCR policy"
 run = """
 bash scripts/forbid-model-ids.sh
 uv run --directory services/api python ../../scripts/check-origin-policy.py
+uv run --directory services/api python ../../scripts/check-allowlist-sync.py
 """
 
+[tasks.gate]
+description = "Run full local quality gate"
+depends = ["lint:ts", "lint:py", "test:ts", "test:py", "test:scripts", "guard:policy", "contracts:check"]
+
 [tasks.ci]
-description = "Run full local CI gate"
-depends = ["lint:ts", "lint:py", "test:ts", "test:py", "test:scripts", "guard:policy"]
+description = "Alias for gate"
+depends = ["gate"]
+
+[tasks."test:manual:ollama"]
+description = "Run manual Ollama smoke test (not part of gate)"
+run = "bash scripts/manual/run.sh ollama"
+
+[tasks."test:manual:mlx"]
+description = "Run manual MLX smoke test (not part of gate)"
+run = "bash scripts/manual/run.sh mlx"
+
+[tasks."test:manual:e2e"]
+description = "Run manual Playwright E2E test (not part of gate)"
+run = "bash scripts/manual/run.sh e2e"
+
+[tasks."test:manual:nfr"]
+description = "Run manual NFR benchmark test (not part of gate)"
+run = "bash scripts/manual/run.sh nfr"
 
 [tasks."dev:infra"]
 description = "Start local Postgres 18 (pgvector), Valkey 9.2, and Azurite 3.38"
