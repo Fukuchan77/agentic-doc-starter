@@ -61,7 +61,7 @@ _Traces:_ REQ-005, REQ-009, REQ-011, DES-C1, DES-C9, DES-C11
   _Traces:_ REQ-006, DES-C11
   _Done when:_ `contracts.py` の `ErrorResponse` は `code`・`message`・`issues`（任意）を持つ; `DomainError` は指定した HTTP ステータスと `{"code","message"}` で返る; `RequestValidationError` は 422 `VALIDATION_FAILED` と `issues`（項目の場所と理由だけで、入力値を含まない）; 想定外の例外は 500 `INTERNAL_ERROR` と固定文言 `Internal server error.`（例外メッセージ・パス・スタックトレースを含まない）; 200・404・422・500 のすべてに `Cache-Control: no-store`; `mise run contracts:gen` の差分を同じ変更に含め、再実行しても差分が出ない
   _Prove:_ `DomainError` の変換 → ハンドラを登録しない; 検証エラーの `issues` → `issues` を空にする; 入力値の非出力 → Pydantic の `input` をそのまま返す; 500 の固定文言 → 例外メッセージをそのまま返す; no-store → ミドルウェアを削除する
-- [ ] 2.3 RequestContext・アクセスガードとアプリ組み立て（`create_app(overrides)`）を実装する
+- [x] 2.3 RequestContext・アクセスガードとアプリ組み立て（`create_app(overrides)`）を実装する
   _Boundary:_ `services/api/app/auth/`, `services/api/app/dependencies.py`, `services/api/app/main.py`, `services/api/app/export_contracts.py`, `services/api/tests/conftest.py`, `services/api/tests/test_auth.py`, `services/api/tests/test_api.py`, `mise.toml`, `.env.example`, `packages/schemas/src/generated/`
   _Depends:_ 2.2
   _Requirements:_ 5.1, 5.2, 5.3, 5.4, 5.6, 5.7, 5.9
@@ -117,7 +117,7 @@ _Traces:_ REQ-006, REQ-007, DES-C5
   _Traces:_ REQ-007, DES-C5
   _Done when:_ 固定入力（job_id `11111111-1111-4111-8111-111111111111`、tenant `tenant-a`、requester `requester-1`、approver `approver-1`、decision `approved`、recorded_at `2026-01-01T00:00:00+00:00`、prev_hash は 64 個の `0`）の `compute_entry_hash` が `992756be68984a2040f3370283b36106488152fef4780266a2fa4e1988a25939` を返す（正規化 JSON はキー昇順・`(",",":")` 区切り）; 続く 2 件目（approver `approver-2`、decision `rejected`、recorded_at `2026-01-01T00:00:01+00:00`、prev_hash は上記ハッシュ）が `eb86f269cb1dc5b7711e9258cead3f16cfffacca49887519977c8eddacb672ec`; ハッシュは 64 桁の小文字 16 進; エントリは `job_id`・`tenant_id`・`requester_id`・`approver_id`・`decision`・`recorded_at`・`prev_hash`・`entry_hash` の 8 項目だけを持ち、承認トークンとコメントを含まない; `verify` は未改ざんの 3 件で `valid=True, entry_count=3, first_invalid_index=None`、2 件目（添字 1）の `decision` を書き換えると `valid=False, first_invalid_index=1`、2 件目の `prev_hash` を差し替えると `first_invalid_index=1`、先頭の `prev_hash` が 64 個のゼロでなければ `first_invalid_index=0`、空の台帳は `valid=True, entry_count=0`
   _Prove:_ 固定ベクトル（1 件目）→ キー順を固定しない（`sort_keys` を外す）; 固定ベクトル（2 件目、連鎖）→ `prev_hash` をハッシュ対象から外す; 区切り → 区切りを `", "` に変える; 8 項目 → トークンまたはコメントを項目に追加する; 改ざんの位置 → `verify` が最後の不一致を報告するように変える; 連鎖の検査 → `verify` が自エントリのハッシュ再計算のみで `prev_hash` の一致を見ない; 先頭ゼロ → 先頭の `prev_hash` 検査を削除する; 空の台帳 → 空で例外にする
-- [ ] 4.2 追記専用の台帳リポジトリ（Protocol と InMemory 実装）と共通契約テストを実装する
+- [x] 4.2 追記専用の台帳リポジトリ（Protocol と InMemory 実装）と共通契約テストを実装する
   _Boundary:_ `services/api/app/hitl/ledger.py`, `services/api/tests/test_ledger_repository_contract.py`
   _Depends:_ 4.1
   _Requirements:_ 6.1, 7.1, 7.4, 7.6, 7.9
@@ -137,7 +137,7 @@ _Depends:_ 2, 3, 4
 _Requirements:_ 1.5, 1.9, 1.10, 2.14, 2.15, 4.11
 _Traces:_ REQ-001, REQ-002, REQ-004, DES-C2
 
-- [ ] 5.1 (P) ジョブ状態機械（許可遷移表と判定の純関数）を実装する
+- [x] 5.1 (P) ジョブ状態機械（許可遷移表と判定の純関数）を実装する
   _Boundary:_ `services/api/app/jobs/__init__.py`, `services/api/app/jobs/state_machine.py`, `services/api/tests/test_state_machine.py`
   _Depends:_ 3.1, 2.2
   _Requirements:_ 1.9, 2.15
@@ -177,7 +177,7 @@ _Traces:_ REQ-004, REQ-006, REQ-009, DES-C3, DES-C10
   _Traces:_ REQ-004, DES-C3
   _Done when:_ `AMOUNT_TOTAL_MATCH` は小計 `100000` + 税 `10000` = 合計 `110000` で `pass`、合計 `109999` で `block`、`0.1` + `0.2` = `0.3` で `pass`（10 進で厳密比較）; `APPROVAL_THRESHOLD` は合計 `99999` で `pass`、`100000` で `warning`（既定閾値 100000）; `block` が 1 件でもあれば、LLM が `capital_expense` を返しても分類は `manual_review`; 全 `pass`・合計 `1`・信頼度 1.0 を含むすべての入力で `requires_hitl=true`; LLM 失敗時（`AnalysisFailure`）は分類 `manual_review`、信頼度 0.0、`requires_hitl=true`、チェックに `LLM_ANALYSIS_FAILED`（`warning`）が追加され、要約は本文先頭 180 文字（本文が 300 文字なら 180 文字）; 失敗理由が入力予算超過（`context_budget_exceeded`）のときは同じ倒し方で、チェックは `LLM_ANALYSIS_FAILED` ではなく `DOCUMENT_EXCEEDS_CONTEXT`（`warning`）になる; 提案の金額 3 種は入力と同じ 10 進文字列で、要約は 200 文字以内; `AMOUNT_TOTAL_MATCH` と `APPROVAL_THRESHOLD` の結果は LLM の出力に依存せず、指示文入りの本文（`[[fake:follow-injection]]`: 分類 `operating_expense`・信頼度 1.0）と指示文なしの本文で、(1) 算術不一致、(2) 閾値超過、(3) 全 `pass` の 3 ケースが `deterministic_checks` と `requires_hitl`（いずれも `true`）まで同一
   _Prove:_ 厳密な 10 進比較 → `float` で比較する; 不一致の block → block を warning に下げる; 閾値の境界 → `>=` を `>` に変える; block で manual_review → block 時の分類上書きを削除する; 常に承認必須 → 信頼度 1.0 かつ全 `pass` のとき false にする; LLM 失敗時の倒し方 → 失敗時に信頼度を 0.9 にする; `LLM_ANALYSIS_FAILED` の追加 → 追加を削除する; 予算超過のチェック名 → 予算超過でも `LLM_ANALYSIS_FAILED` を付ける; 要約 180 文字 → 切り詰めを削除する; 指示文でチェックが変わらない → 信頼度が 1.0 のときに `AMOUNT_TOTAL_MATCH` を `pass` に上書きする
-- [ ] 6.2 LLM 分析器（`ToolOutput`、データ区切り、入力予算、タイムアウト、失敗変換）とフェイクモデルを実装する
+- [x] 6.2 LLM 分析器（`ToolOutput`、データ区切り、入力予算、タイムアウト、失敗変換）とフェイクモデルを実装する
   _Boundary:_ `services/api/app/agents/__init__.py`, `services/api/app/agents/document_analyzer.py`, `services/api/app/llm/factory.py`, `services/api/tests/support/__init__.py`, `services/api/tests/support/fake_models.py`, `services/api/tests/test_document_analyzer.py`
   _Depends:_ 6.1
   _Requirements:_ 4.3, 4.6, 4.7, 4.13, 9.5
@@ -257,7 +257,7 @@ _Traces:_ REQ-003, REQ-009, REQ-011, DES-C7, DES-C8, DES-C9
   _Traces:_ REQ-003, DES-C8
   _Done when:_ `DocumentParser.parse(path)` は `ParsedDocument{chunks:[ParsedChunk{node_id, text, evidence}]}` を返す; モデルの要らない実 Docling バックエンドで、テスト中に生成した PPTX と XLSX を解析すると、どちらも座標が 1 件以上あり、すべて 0〜1 の範囲に入る; 離れた 2 つの表を持つ XLSX のシートでは異なる範囲が 2 つ出る; `parsing.py` の許可形式が PDF・PPTX・XLSX の 3 種だけである; `OcrAutoOptions` を使わず、OCR は `TesseractCliOcrOptions` または `OcrMacOptions` に固定される; HybridChunker のトークナイザに設定済み Embedding モデルのトークナイザ ID が使われる（`EMBEDDING_TOKENIZERS` の値）; 1 チャンクのトークン数が `CHUNK_MAX_TOKENS` 以下（フェイクのトークナイザで確認）; `CHUNK_STRATEGY` は `hybrid` だけを受理し、トークン上限のない `hierarchical` は `ValidationError`; 既存のエンドポイントのテストが新しい戻り値で通る
   _Prove:_ 座標の付与 → `evidence` を常に空にする; ページ寸法の受け渡し → 寸法を渡さない（実バックエンドのテストが 0 件で赤になる）; 許可形式 → `InputFormat.HTML` を加える; OCR の固定 → `OcrAutoOptions` に変える; トークナイザの選択 → 固定のトークナイザ ID を使う; トークン上限 → `max_tokens` を渡さない; `hierarchical` の拒否 → 設定値に戻す
-- [ ] 8.5 実行時基盤（変換器の単一インスタンス、同時実行の上限）と解析エンドポイントを実装する
+- [x] 8.5 実行時基盤（変換器の単一インスタンス、同時実行の上限）と解析エンドポイントを実装する
   _Boundary:_ `services/doc/app/runtime.py`, `services/doc/app/main.py`, `services/doc/app/errors.py`, `services/doc/pyproject.toml`, `services/doc/tests/test_doc_service.py`, `services/doc/tests/test_parse_errors.py`, `services/doc/tests/test_runtime.py`
   _Depends:_ 8.2, 8.4
   _Requirements:_ 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.9, 3.12, 12.5
@@ -314,7 +314,7 @@ _Depends:_ 9
 _Requirements:_ 1.8, 2.2, 5.8, 8.8
 _Traces:_ REQ-001, REQ-002, REQ-005, REQ-008, DES-C13
 
-- [ ] 10.1 (P) 呼び出し元コンテキスト・結果型・Blob の URI と保存を実装する
+- [x] 10.1 (P) 呼び出し元コンテキスト・結果型・Blob の URI と保存を実装する
   _Boundary:_ `packages/service-clients/src/context.ts`, `packages/service-clients/src/result.ts`, `packages/service-clients/src/blob-uri.ts`, `packages/service-clients/src/blob-store.ts`, `packages/service-clients/tests/blob-uri.spec.ts`, `packages/service-clients/tests/blob-store.spec.ts`, `packages/service-clients/package.json`, `packages/service-clients/tsconfig.json`
   _Depends:_ 9.1, 1.2
   _Requirements:_ 2.2, 5.8

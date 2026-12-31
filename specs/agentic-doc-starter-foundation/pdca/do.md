@@ -230,3 +230,32 @@
 - Docling の `PARTIAL_SUCCESS` を解析の失敗にした（要件 3.6）
 - Wave 3 出荷判定の後続対応 5 件（ブロックコメント、`APP_ENV`、`INNGEST_DEV`、例外ログ、UTC 正規化）を是正した
 - 404・405 と旧承認エンドポイントの 403・409 を `ErrorResponse` 形式にし、`scripts/` を Ruff の対象に加えた
+
+
+### [2026-12-31 16:20] Wave 4（2.3・4.2・5.1・6.2・8.5・10.1）実装・統合
+
+- 方法: 2 バッチ（各最大 3 並列）の独立ワークツリーで実装・統合した。タスク 5.1 はワーカーの許可待ちタイムアウトによりメインワークツリーで直接 TDD 実装・検証した
+- タスク別テスト・PROVE 証跡:
+  - **Task 2.3**（`services/api/tests/test_auth.py`・`test_api.py`・`conftest.py`、`app/auth/*`・`app/dependencies.py`・`app/main.py` 100%、commit `73f3361`、統合調整 `fc76645`）:
+    - PROVE 12/12 殺傷・復元確認: 欠落ヘッダー検査削除、正規表現検査削除、ロール検証削除、ロール照合バイパス、`any`→`all`、`ensure_same_tenant` 無効化、`app_env` 検査削除、local 未設定のスタブ扱い、具象型直接参照、グローバル台帳復元、import 時組み立て、`require_context` 削除
+  - **Task 4.2**（`services/api/tests/test_ledger_repository_contract.py`、`app/hitl/ledger.py` 99%、commit `88d5e2c`）:
+    - PROVE 6/6 殺傷・復元確認: Protocol への `update` 追加、常時 `GENESIS_HASH` 使用、テナント絞り込み削除、ロック外での `prev_hash` 読み出し、内部リスト直接返却、リポジトリ層での SoD 強制
+  - **Task 5.1**（`services/api/tests/test_state_machine.py` 72 tests、`app/jobs/state_machine.py` 100%、commit `569b73c`）:
+    - PROVE 6/6 殺傷・復元確認: 許可遷移表からの 1 行欠落、終端同一状態の拒否、未知遷移の許可、`analyzing→completed` 許可、`completed→failed` 許可、`awaiting_approval→completed` の取り違え
+  - **Task 6.2**（`services/api/tests/test_document_analyzer.py`・`tests/support/fake_models.py`、`app/agents/document_analyzer.py`・`app/llm/factory.py` 100%、commit `ec71668`）:
+    - PROVE 13/13 殺傷・復元確認: `final_result` 以外のツール名、`NativeOutput`/`response_format` 使用、`instructions` への文書結合、生文書埋め込み、`ensure_ascii=True`、予算境界 `>=`、生文書のみカウント、クラウドへの予算適用、`anyio.fail_after` 削除、広範例外捕捉削除、検証例外送出、`summary` 長さ上限削除、`confidence` 範囲削除
+  - **Task 8.5**（`services/doc/tests/test_doc_service.py`・`test_parse_errors.py`・`test_runtime.py`、`services/doc` 158 passed / 98.00%、commit `1dcc9be`）:
+    - PROVE 12/12 殺傷・復元確認: `chunk_count` 改ざん、空バイト列 SHA-256、`.html` 許可、内容検査スキップ、上限検査スキップ、422 例外文字列返却、`no-store` 削除、リクエスト毎変換器生成、モジュール変数復元、`CapacityLimiter` 削除、無限タイムアウト、カバレッジ下限 0
+  - **Task 10.1**（`packages/service-clients/tests/blob-uri.spec.ts` 11 + `blob-store.spec.ts` 6、commit `9547eef`）:
+    - PROVE 10/10 殺傷・復元確認: `X-Dev-Actor-Id` 変更、ロール区切り `;`、ファイル名変更、拡張子検査削除、`..` 検査削除、不正スキーム受理、未存在で空バイト返却、テナント欠落、4xx の `retriable: true`、`typecheck` の no-op 化
+- 統合ゲート: `mise run ci` 終了コード 0（`lint:ts` Biome 42 files + TS7 typecheck、`test:ts` config 7 + schemas 10 + service-clients 17 = 34 passed、`lint:py` Ruff + Pyright strict 0 errors、`test:py` `services/api` 276 passed / 96.61%・`services/doc` 158 passed / 98.00%、`test:scripts` 203 passed、`guard:policy` 合格）、`spec-refs.sh --base efaf25a` 0 件
+
+
+### [2026-12-31 16:28] Wave 4 出荷判定: GO
+
+- ゲート再確認: `mise run ci` 終了コード 0（`lint:ts` Biome 42 files + TS7、`test:ts` 34 passed、`lint:py` Ruff + Pyright strict 0 errors、`test:py` `services/api` 276 passed / 96.61%・`services/doc` 158 passed / 98.00%、`test:scripts` 203 passed、`guard:policy` 全合格）、`spec-refs.sh --base efaf25a` 0 件
+- Codex クロスファミリーレビュー（`.sdd/reviews/agentic-doc-starter-foundation-ship-w4-codex.md`）: `APPROVE_WITH_NOTES`（CRITICAL 0、HIGH 0、MEDIUM 2、LOW 1）
+- 後続対応（フォローアップ）:
+  - `services/doc/app/main.py`: `_stage_and_parse()` 内の任意のパーサ例外を `DocumentParsingError` にラップして 422 `DOCUMENT_PARSE_FAILED` を返すよう統一し、`test_parse_errors.py` の 500 期待テストを 422 契約に合わせる
+  - `services/api/app/agents/document_analyzer.py`: JSON エンコード後の `<` / `>` を `\u003c` / `\u003e` に置換して `</document>` 早期閉鎖を防止する
+  - `services/api/app/agents/document_analyzer.py`・`app/llm/factory.py`: `UnexpectedModelBehavior` の判定を `factory.py` に閉じ込め、`pydantic_ai.exceptions` も Ruff の import 制限対象に加える
