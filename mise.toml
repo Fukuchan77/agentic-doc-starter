@@ -59,7 +59,7 @@ uv run --directory services/doc pytest
 
 [tasks."test:scripts"]
 description = "Run pytest for the repository scripts in the services/api environment"
-run = "uv run --directory services/api pytest ../../scripts/tests"
+run = "uv run --directory services/api pytest --no-cov ../../scripts/tests"
 
 [tasks."guard:policy"]
 description = "Enforce no hardcoded model IDs and US/EU/JP origin/OCR policy"
@@ -70,7 +70,7 @@ uv run --directory services/api python ../../scripts/check-origin-policy.py
 
 [tasks.ci]
 description = "Run full local CI gate"
-depends = ["lint:ts", "lint:py", "test:ts", "test:py", "guard:policy"]
+depends = ["lint:ts", "lint:py", "test:ts", "test:py", "test:scripts", "guard:policy"]
 
 [tasks."dev:infra"]
 description = "Start local Postgres 18 (pgvector), Valkey 9.2, and Azurite 3.38"

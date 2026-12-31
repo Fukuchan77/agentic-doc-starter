@@ -46,7 +46,7 @@
   `packages/schemas` / `packages/config` は source-only（exports は `./src/*.ts`、typecheck は消費側で）。
 - **Env**: `.env.example` はプレースホルダのみ。実値は `.env`（commit しない）。
 - **Commands**: `mise run <task>` を優先。次点で `uv run --directory services/<svc>` / `pnpm exec`。
-- **Gate command**: `mise run ci`（lint:ts, lint:py, test:ts, test:py, guard:policy）。専用の `gate` タスクは未定義。
+- **Gate command**: `mise run ci`（lint:ts, lint:py, test:ts, test:py, test:scripts, guard:policy）。専用の `gate` タスクは未定義。
 - **Preflight command**: none（`mise run dev:infra` は手動確認用の依存サービス起動）。
 - **Git**: PR は merge commit（squash / rebase 禁止。gitleaks 指紋がコミット SHA に紐づくため）。
 

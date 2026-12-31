@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Start an isolated Apple Silicon MLX model server via uvx (not in uv.lock).
 #
-#   MLX_MODEL_NAME=<allowed-mlx-model> bash scripts/mlx-serve.sh mlx-lm   [server args...]
-#   MLX_MODEL_NAME=<allowed-mlx-model> bash scripts/mlx-serve.sh vllm-mlx [server args...]
+#   MLX_MODEL_NAME=<allowed-mlx-model> bash scripts/mlx-serve.sh mlx-lm
+#   MLX_MODEL_NAME=<allowed-mlx-model> bash scripts/mlx-serve.sh vllm-mlx
+#
+# Server flags are fixed here. Extra arguments are refused because the servers accept
+# abbreviated and repeated flags, which could replace the validated model or the host.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,17 +26,8 @@ macos="$(sw_vers -productVersion)"
 server="${1:-mlx-lm}"
 [ "$#" -gt 0 ] && shift
 
-if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
-  die "positional model override is not permitted; set MLX_MODEL_NAME or LLM_PROFILE_FAST (mlx:...) from the allowlist."
-fi
-
-for arg in "$@"; do
-  case "$arg" in
-    --model|--model=*)
-      die "passing --model directly is not permitted; set MLX_MODEL_NAME or LLM_PROFILE_FAST (mlx:...)."
-      ;;
-  esac
-done
+[ "$#" -eq 0 ] \
+  || die "extra arguments are not permitted; set MLX_MODEL_NAME, MLX_PORT or MLX_TOOL_CALL_PARSER."
 
 model=""
 if [ -n "${MLX_MODEL_NAME:-}" ]; then
@@ -76,12 +70,12 @@ uvx_args=(--python 3.13 --exclude-newer "24 hours")
 case "$server" in
   mlx-lm)
     exec uvx "${uvx_args[@]}" --from "mlx-lm==${MLX_LM_VERSION}" mlx_lm.server \
-      --model "$model" --host 127.0.0.1 --port "$port" --max-tokens 8192 "$@"
+      --model "$model" --host 127.0.0.1 --port "$port" --max-tokens 8192
     ;;
   vllm-mlx)
     exec uvx "${uvx_args[@]}" --from "vllm-mlx==${VLLM_MLX_VERSION}" vllm-mlx serve "$model" \
       --host 127.0.0.1 --port "$port" \
-      --enable-auto-tool-choice --tool-call-parser "${MLX_TOOL_CALL_PARSER:-granite}" "$@"
+      --enable-auto-tool-choice --tool-call-parser "${MLX_TOOL_CALL_PARSER:-granite}"
     ;;
   *)
     die "unknown server '${server}' (mlx-lm | vllm-mlx)."

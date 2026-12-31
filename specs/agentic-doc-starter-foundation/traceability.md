@@ -16,7 +16,7 @@ with an empty Task column, is a coverage gap. `DES-C#` = plan component C#.
 | REQ-007 | DES-C5, DES-C21 | T-4.1, T-4.2, T-7.2, T-16.2 |  |  |
 | REQ-008 | DES-C6, DES-C12, DES-C13, DES-C19 | T-3.1, T-3.2, T-9.1, T-9.2, T-10.2, T-14.4 | T-3.1: `services/api/tests/test_contracts_export.py` | T-3.1: 9ab3662 |
 | REQ-009 | DES-C3, DES-C9, DES-C10, DES-C14, DES-C20 | T-2.1, T-6.2, T-8.1, T-9.3, T-14.3, T-14.4 | T-2.1: `services/api/tests/test_settings.py`; T-8.1: `services/doc/tests/test_config.py` | T-2.1: aac1b8f; T-8.1: eeaa04c |
-| REQ-010 | DES-C14, DES-C19 | T-14.1, T-14.2, T-14.4 | T-14.1: `scripts/tests/test_forbid_model_ids.py`; T-14.2: `scripts/tests/test_check_origin_policy.py` | T-14.1: 346b37a, 3417bee; T-14.2: fd2c34c, 481050b |
+| REQ-010 | DES-C14, DES-C19 | T-14.1, T-14.2, T-14.4 | T-14.1: `scripts/tests/test_forbid_model_ids.py`, `scripts/tests/test_model_entry_points.py`, `services/api/tests/test_settings.py`; T-14.2: `scripts/tests/test_check_origin_policy.py` | T-14.1: 346b37a, 3417bee; T-14.2: fd2c34c, 481050b |
 | REQ-011 | DES-C9, DES-C19, DES-C20 | T-2.1, T-8.1, T-14.3 | T-2.1: `services/api/tests/test_settings.py`; T-8.1: `services/doc/tests/test_config.py` | T-2.1: aac1b8f; T-8.1: eeaa04c |
 | REQ-012 | DES-C19, DES-C21 | T-2.1, T-8.1, T-8.5, T-14.4, T-14.5, T-14.6, T-16.4, T-17.1 | T-2.1: `services/api/tests/test_settings.py`; T-8.1: `services/doc/tests/test_config.py` | T-2.1: aac1b8f; T-8.1: eeaa04c |
 | REQ-013 | DES-C19 | T-1.2, T-14.3, T-14.5, T-14.6 | T-1.2: 設定のみ（`pnpm install --frozen-lockfile`、`uv lock --check`） | T-1.2: c3a41cd |

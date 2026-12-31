@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config.settings import ALLOWED_CHAT_MODELS, Settings, get_settings
-from app.llm.factory import resolve_model_spec
+from app.llm.factory import build_pydantic_model, resolve_model_spec
 
 API_ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_ENV_KEYS = (
@@ -304,3 +304,10 @@ def test_model_id_literals_appear_only_in_allowlist_definition() -> None:
     source = settings_path.read_text(encoding="utf-8")
     for model_id in ALLOWED_CHAT_MODELS:
         assert source.count(f'"{model_id}"') == 1
+
+
+def test_factory_rechecks_allowlist_when_settings_skip_validation() -> None:
+    settings = Settings().model_copy(update={"llm_profile_fast": "ollama:not-allowed:1b"})
+
+    with pytest.raises(ValueError, match="not permitted by ALLOWED_CHAT_MODELS"):
+        build_pydantic_model(settings, "fast")

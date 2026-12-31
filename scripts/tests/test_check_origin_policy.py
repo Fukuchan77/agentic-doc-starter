@@ -74,12 +74,21 @@ def _write_file(root: Path, rel_path: str, content: str) -> Path:
     return target
 
 
-@pytest.mark.parametrize("rel_path", MODEL_CONFIG_PATHS)
-def test_prohibited_token_in_each_config_file_fails(tmp_path: Path, rel_path: str) -> None:
-    """Every monitored config file rejects prohibited tokens on non-comment lines."""
-    _write_file(tmp_path, rel_path, "safe_line = true\nmodel = 'qwen-test'\n")
+@pytest.fixture
+def policy_root(tmp_path: Path) -> Path:
+    """Return a root that holds every scan target and passes the policy."""
+    for rel_path in MODEL_CONFIG_PATHS:
+        _write_file(tmp_path, rel_path, "")
+    _write_file(tmp_path, "services/api/uv.lock", "version = 1\n")
+    return tmp_path
 
-    result = _run_policy_script("--root", str(tmp_path))
+
+@pytest.mark.parametrize("rel_path", MODEL_CONFIG_PATHS)
+def test_prohibited_token_in_each_config_file_fails(policy_root: Path, rel_path: str) -> None:
+    """Every monitored config file rejects prohibited tokens on non-comment lines."""
+    _write_file(policy_root, rel_path, "safe_line = true\nmodel = 'qwen-test'\n")
+
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 1
     assert f"{rel_path}:2:" in result.stderr
@@ -87,11 +96,11 @@ def test_prohibited_token_in_each_config_file_fails(tmp_path: Path, rel_path: st
 
 
 @pytest.mark.parametrize("token", PROHIBITED_TOKENS_SAMPLE)
-def test_each_prohibited_token_is_detected(tmp_path: Path, token: str) -> None:
+def test_each_prohibited_token_is_detected(policy_root: Path, token: str) -> None:
     """Each required prohibited origin token triggers a failure with file, line, and token."""
-    _write_file(tmp_path, ".env.example", f"LLM_PROFILE_FAST=ollama:{token}2.5:7b\n")
+    _write_file(policy_root, ".env.example", f"LLM_PROFILE_FAST=ollama:{token}2.5:7b\n")
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 1
     assert ".env.example:1:" in result.stderr
@@ -100,13 +109,15 @@ def test_each_prohibited_token_is_detected(tmp_path: Path, token: str) -> None:
 
 @pytest.mark.parametrize("mixed_case_token", ["Qwen", "DeepSeek", "KIMI"])
 def test_prohibited_token_detection_is_case_insensitive(
-    tmp_path: Path,
+    policy_root: Path,
     mixed_case_token: str,
 ) -> None:
     """Mixed-case prohibited tokens are caught on non-comment lines."""
-    _write_file(tmp_path, "docker-compose.yml", f"    image: example/{mixed_case_token}:latest\n")
+    _write_file(
+        policy_root, "docker-compose.yml", f"    image: example/{mixed_case_token}:latest\n"
+    )
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 1
     assert "docker-compose.yml:1:" in result.stderr
@@ -114,7 +125,7 @@ def test_prohibited_token_detection_is_case_insensitive(
 
 
 @pytest.mark.parametrize("rel_path", MODEL_CONFIG_PATHS)
-def test_comment_lines_with_prohibited_tokens_are_exempt(tmp_path: Path, rel_path: str) -> None:
+def test_comment_lines_with_prohibited_tokens_are_exempt(policy_root: Path, rel_path: str) -> None:
     """Comment lines starting with #, //, or * (including indented) are ignored."""
     content = (
         "# qwen deepseek glm- bge- kimi yi-\n"
@@ -125,9 +136,9 @@ def test_comment_lines_with_prohibited_tokens_are_exempt(tmp_path: Path, rel_pat
         "   * indented yi- block comment\n"
         "SAFE_VALUE=granite4.2:8b\n"
     )
-    _write_file(tmp_path, rel_path, content)
+    _write_file(policy_root, rel_path, content)
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 0
 
@@ -137,7 +148,7 @@ def test_comment_lines_with_prohibited_tokens_are_exempt(tmp_path: Path, rel_pat
 )
 @pytest.mark.parametrize("pkg", PROHIBITED_OCR_PACKAGES)
 def test_prohibited_ocr_package_in_any_service_lockfile_fails(
-    tmp_path: Path,
+    policy_root: Path,
     lock_rel: str,
     pkg: str,
 ) -> None:
@@ -154,16 +165,16 @@ def test_prohibited_ocr_package_in_any_service_lockfile_fails(
         f'name = "{pkg}"\n'
         'version = "1.0.0"\n'
     )
-    _write_file(tmp_path, lock_rel, lock_content)
+    _write_file(policy_root, lock_rel, lock_content)
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 1
     assert lock_rel in result.stderr
     assert pkg in result.stderr
 
 
-def test_transitive_prohibited_ocr_package_in_lockfile_fails(tmp_path: Path) -> None:
+def test_transitive_prohibited_ocr_package_in_lockfile_fails(policy_root: Path) -> None:
     """Transitive prohibited OCR packages in uv.lock are detected even when not direct deps."""
     lock_content = (
         "version = 1\n\n"
@@ -183,23 +194,23 @@ def test_transitive_prohibited_ocr_package_in_lockfile_fails(tmp_path: Path) -> 
         'name = "rapidocr-onnxruntime"\n'
         'version = "1.4.0"\n'
     )
-    _write_file(tmp_path, "services/doc/uv.lock", lock_content)
+    _write_file(policy_root, "services/doc/uv.lock", lock_content)
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 1
     assert "services/doc/uv.lock" in result.stderr
     assert "rapidocr-onnxruntime" in result.stderr
 
 
-def test_clean_lockfiles_pass(tmp_path: Path) -> None:
+def test_clean_lockfiles_pass(policy_root: Path) -> None:
     """Clean uv.lock files without prohibited OCR packages exit 0."""
     clean_lock = 'version = 1\n\n[[package]]\nname = "fastapi"\nversion = "0.170.1"\n'
-    _write_file(tmp_path, "services/api/uv.lock", clean_lock)
-    _write_file(tmp_path, "services/doc/uv.lock", clean_lock)
-    _write_file(tmp_path, "services/extra/uv.lock", clean_lock)
+    _write_file(policy_root, "services/api/uv.lock", clean_lock)
+    _write_file(policy_root, "services/doc/uv.lock", clean_lock)
+    _write_file(policy_root, "services/extra/uv.lock", clean_lock)
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 0
 
@@ -216,29 +227,29 @@ def test_clean_lockfiles_pass(tmp_path: Path) -> None:
     ],
 )
 def test_docling_ocr_auto_selection_fails(
-    tmp_path: Path,
+    policy_root: Path,
     rel_path: str,
     snippet: str,
 ) -> None:
     """Auto OCR options in services/doc/app/**/*.py fail the policy check."""
-    _write_file(tmp_path, rel_path, snippet)
+    _write_file(policy_root, rel_path, snippet)
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 1
     assert rel_path in result.stderr
 
 
-def test_docling_pinned_ocr_and_comment_pass(tmp_path: Path) -> None:
+def test_docling_pinned_ocr_and_comment_pass(policy_root: Path) -> None:
     """Pinned OCR options and commented references in services/doc/app pass."""
     content = (
         "# Never use OcrAutoOptions or kind='auto' or ocr_options=None.\n"
         "from docling.datamodel.pipeline_options import TesseractCliOcrOptions\n"
         "opts = TesseractCliOcrOptions(lang=['jpn', 'eng'])\n"
     )
-    _write_file(tmp_path, "services/doc/app/parsing.py", content)
+    _write_file(policy_root, "services/doc/app/parsing.py", content)
 
-    result = _run_policy_script("--root", str(tmp_path))
+    result = _run_policy_script("--root", str(policy_root))
 
     assert result.returncode == 0
 
@@ -390,10 +401,14 @@ def test_mlx_serve_rejects_blank_or_prohibited_profile_env(
     [
         ["--model", "qwen/Qwen2.5-7B-Instruct"],
         ["--model=qwen/Qwen2.5-7B-Instruct"],
+        ["--mode", "qwen/Qwen2.5-7B-Instruct"],
+        ["--draft-model", "qwen/Qwen2.5-7B-Instruct"],
+        ["--host", "0.0.0.0"],  # noqa: S104 - asserts that the override is refused
+        ["--trust-remote-code"],
     ],
 )
-def test_mlx_serve_rejects_model_flag_override(tmp_path: Path, extra_args: list[str]) -> None:
-    """mlx-serve.sh must reject --model flags that attempt to override the validated model."""
+def test_mlx_serve_rejects_extra_arguments(tmp_path: Path, extra_args: list[str]) -> None:
+    """mlx-serve.sh must refuse server flags, which could replace the model or the loopback host."""
     result, uvx_log = _run_mlx_serve_with_stubs(
         tmp_path,
         ["mlx-lm", *extra_args],
@@ -461,12 +476,22 @@ def test_real_repository_passes_with_default_root() -> None:
     assert "OK [origin-policy]" in result.stdout
 
 
-def test_empty_temp_root_passes(tmp_path: Path) -> None:
-    """An empty temporary root directory exits 0."""
-    result = _run_policy_script("--root", str(tmp_path))
+def test_complete_clean_root_passes(policy_root: Path) -> None:
+    """The fixture itself is clean, so the failures above come from the injected violation."""
+    result = _run_policy_script("--root", str(policy_root))
 
-    assert result.returncode == 0
-    assert "OK [origin-policy]" in result.stdout
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("rel_path", [*MODEL_CONFIG_PATHS, "services/api/uv.lock"])
+def test_missing_scan_target_fails(policy_root: Path, rel_path: str) -> None:
+    """Moving or renaming a scan target fails instead of silently skipping it."""
+    (policy_root / rel_path).unlink()
+
+    result = _run_policy_script("--root", str(policy_root))
+
+    assert result.returncode == 1
+    assert rel_path.replace("services/api/uv.lock", "services/*/uv.lock") in result.stderr
 
 
 def test_missing_root_argument_value_fails() -> None:

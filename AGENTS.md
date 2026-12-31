@@ -8,7 +8,7 @@ Polyglot Agentic AI starter monorepo: a TypeScript side (pnpm workspace: `apps/w
 
 ## Commands
 
-All entry points are `mise run <task>` (see `mise.toml`). There is currently no `gate` task; `mise run ci` is the full local gate (lint:ts, lint:py, test:ts, test:py, guard:policy).
+All entry points are `mise run <task>` (see `mise.toml`). There is currently no `gate` task; `mise run ci` is the full local gate (lint:ts, lint:py, test:ts, test:py, test:scripts, guard:policy).
 
 - `mise run setup` — install TS + both Python services' dependencies
 - `mise run lint:ts` — `biome check .` + `pnpm -r run typecheck` (TypeScript 7)
@@ -44,7 +44,8 @@ Four cooperating processes (the web app and worker are mostly scaffolding/stubs 
 - Models are selected by logical profile (`fast`, `reasoning`) from `LLM_PROFILE_FAST` / `LLM_PROFILE_REASONING` (`provider:model`), local-first (Ollama/MLX, 16–24 GB machines) and switchable to Azure/Anthropic/Google via env only.
 - Structured output with local Ollama/MLX must use `ToolOutput` (name `final_result`); combining `response_format` with tools returns HTTP 400 on Ollama.
 - Only US/EU/JP-origin models, embeddings and OCR engines are allowed. The allowlists are duplicated in three places that must be kept in sync: `packages/config/src/model-allowlist.ts`, `services/api/app/config/settings.py`, `services/doc/app/config.py`. Settings validators reject anything outside them.
-- `forbid-model-ids.sh` fails the build on assignment-form model-ID literals (`= "…granite4…"`) in `apps/`, `packages/`, `services/` outside those config files and tests. `check-origin-policy.py` bans prohibited model tokens in config files and RapidOCR/PaddleOCR packages in `uv.lock`. Never add Chinese/Russian-origin models or OCR engines, and don't enable Docling auto-OCR.
+- Only `services/api/app/llm/factory.py` and `apps/web/src/lib/ai/registry.ts` may import a model SDK (Ruff `TID251`, Biome `noRestrictedImports`); the factory checks the allowlist again before building a model. When you add a model SDK dependency, add it to both lists.
+- `forbid-model-ids.sh` fails the build on known model names anywhere in `apps/`, `packages/`, `services/`, `scripts/` and root config files, comments included, outside those config files, tests and Markdown. It is a tripwire for accidents, not the boundary: don't extend it to chase obfuscated spellings. `check-origin-policy.py` bans prohibited model tokens in config files and RapidOCR/PaddleOCR packages in `uv.lock`. Never add Chinese/Russian-origin models or OCR engines, and don't enable Docling auto-OCR.
 
 ## Conventions
 

@@ -31,10 +31,27 @@
         "noExplicitAny": "error"
       },
       "style": {
-        "noNonNullAssertion": "warn"
+        "noNonNullAssertion": "warn",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["@ai-sdk/*", "@anthropic-ai/*", "@google/genai", "openai", "openai/*"],
+                "message": "Resolve models through apps/web/src/lib/ai/registry.ts, which enforces the model allowlist."
+              }
+            ]
+          }
+        }
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["apps/web/src/lib/ai/registry.ts"],
+      "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+    }
+  ],
   "javascript": {
     "formatter": {
       "quoteStyle": "double",

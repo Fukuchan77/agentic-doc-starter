@@ -184,3 +184,13 @@
 - 後続対応:
   - `forbid-model-ids.sh`: 行の途中で開くブロックコメントの誤検知、テンプレート文字列の `/*` による見逃し、コメント行の再走査（二次時間）、`/* */ //` の行と禁止トークンで始まる説明文の誤検知
   - `preflight.sh`: target ごとの検査範囲が要件 15.3 より狭い
+
+### Wave 2 レビュー後の是正（14.1・14.2・8.2）
+
+- 利用者の承認により要件 10.1 を改訂し、10.8（モデル SDK の import 制限）と 10.9（構築直前の照合）を追加した
+- `forbid-model-ids.sh`: `git grep` による名前の照合へ書き直し、コメントの除外と言語ごとの判定を廃止した
+- `factory.py`: 構築直前に許可リストを照合する。Ruff `TID251` と Biome `noRestrictedImports` で構築場所を限定した
+- `mlx-serve.sh`: 追加引数を拒否する。`check-origin-policy.py`: 検査対象が欠けたら失敗する
+- `uploads.py`: `zipfile` の `NotImplementedError` を 415 に対応させた
+- PROVE（殺傷・復元）: 構築直前の照合の削除、`TID251` の `Agent` の削除、Biome の `@ai-sdk/*` の削除、`registry.ts` の許可の削除、追加引数の拒否の削除、0 件検査の削除、`NotImplementedError` の削除のそれぞれでテストが失敗した
+- ゲート（クラウドで `mise run ci` の各工程を個別に実行）: Python 117 / 90.34%、127、`scripts/tests` 196 passed、TS 2 + 3、型検査・リント合格、生成物の差分なし

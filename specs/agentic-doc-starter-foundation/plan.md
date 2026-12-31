@@ -47,7 +47,7 @@
 | P9 | 日次診断に `uv audit`・zizmor・SBOM がなく、prerelease-lane がない。`ci-gate` に結合テストがない | 追加（C19 の仕様どおり） | 計画済み | C19 |
 | P10 | `LOCAL_RAM_PROFILE`・`DOC_MAX_CONCURRENCY`・`OLLAMA_CONTEXT_LENGTH` を Settings が読まない | `Settings` / `DocSettings` に取り込み、上限超過を起動時エラーにする | 計画済み | C9 |
 | P11 | Embedding の許可リストが `.env.example`・TS・Document Service で表記が違う（接頭辞の有無） | `backend:model` 形式に統一し、`check-allowlist-sync.py` で検査 | 計画済み | C9、C14 |
-| P12 | `forbid-model-ids.sh` が二重引用符の代入形式しか検出しない | 単一引用符・バッククォート・JSON/YAML/TOML まで拡張 | 計画済み | C14 |
+| P12 | `forbid-model-ids.sh` が二重引用符の代入形式しか検出しない | 言語の構文を解釈せず、対象ファイルの全行を名前で照合する。あわせてモデル SDK の import を 2 モジュールに限定する | 計画済み | C14 |
 | P13 | `scripts/mlx-serve.sh` の既定パーサ名 `qwen3_coder` がオリジン方針の検査語を含む | granite 用パーサが使えるか確認して差し替え。使えなければ reviewed-decisions に記録 | 計画済み（確認が必要） | C20、C21 |
 | P14 | DOCX・CSV・HTML は Docling が標準設定で座標を出さず、縦串で必ず `EVIDENCE_UNAVAILABLE` になる | 許可形式から外す。`services/doc/app/parsing.py` の拡張子・`InputFormat` 許可リストと Web BFF の許可リストを 3 種にし、DOCX・CSV・HTML は 415。`docs/known-limitations.md` に未対応の理由と、XLSX の座標の粗さを書く | **`parsing.py` と known-limitations は修正済み（2026-12-31）**。Web BFF は計画済み | C7、C8、C15、C21 |
 | P15 | Worker・Web にテストがなく `--passWithNoTests` で通る | Worker と Web の `test` から `--passWithNoTests` を外し、スキップ 0 とカバレッジ下限を設定 | 計画済み | C19 |
@@ -348,12 +348,13 @@ stateDiagram-v2
 
 - **Responsibility**: モデル ID のハードコード、禁止オリジン、禁止 OCR、許可リストの不一致を検出して CI を失敗させる。
 - **Public interface**:
-  - `forbid-model-ids.sh [--root DIR]`（拡張）: `.ts/.tsx/.mts/.py` の二重・単一引用符・バッククォートのリテラル、`.json/.yaml/.yml/.toml` の値を検査する。除外（許可リスト正本、テスト、`generated/`、ロックファイル、`node_modules` 等）は 1 件ずつ理由をコメントに書く
-  - `check-origin-policy.py [--root DIR]`（拡張）: 検査対象の設定ファイルに `docker-compose.yml`、`mise.toml`、`scripts/mlx-serve.sh` を追加し、OCR 自動選択の検出を `OcrAutoOptions` と `kind="auto"` 相当に広げる。uv.lock の検出はすべての `services/*/uv.lock` を対象にする
+  - `forbid-model-ids.sh [--root DIR]`（書き直し）: `git grep` で対象範囲の全ファイル・全行（コメントを含む）を照合する。語彙は許可リスト正本と `check-origin-policy.py` から読み、既知の系統を加える。除外は Git の pathspec で書き、1 件ずつ理由をコメントに書く。対象が 0 件、または Git リポジトリでなければ終了コード 2
+  - モデル SDK の import 制限: Ruff `TID251`（`services/api/pyproject.toml`、許可は `app/llm/factory.py` とテスト）と Biome `noRestrictedImports`（`biome.json`、許可は `apps/web/src/lib/ai/registry.ts`）。`Agent.run(model=...)` や AI SDK の `model: "provider/name"` のように、SDK を import せずモデル名を文字列で渡す経路は import 制限では止まらず、10.1 の照合が補う
+  - `check-origin-policy.py [--root DIR]`（拡張）: 検査対象の設定ファイルに `docker-compose.yml`、`mise.toml`、`scripts/mlx-serve.sh` を追加し、OCR 自動選択の検出を `OcrAutoOptions` と `kind="auto"` 相当に広げる。uv.lock の検出はすべての `services/*/uv.lock` を対象にする。検査対象のファイルが見つからなければ失敗する
   - `check-allowlist-sync.py [--root DIR]`（新規）: チャット用（TS ↔ Agent API）と Embedding 用（TS ↔ Document Service）の集合を比べ、差分を出力して失敗する
 - **Owns**: 検出規則と例外の理由。
 - **Does NOT own**: 許可リストの中身（C9）。
-- **Requirements**: 9.6, 9.7, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7
+- **Requirements**: 9.6, 9.7, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 10.8
 
 ### C15. Web BFF（`apps/web`）
 
@@ -743,7 +744,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 
 | File | Create/Modify | Responsibility |
 |------|---------------|----------------|
-| `scripts/forbid-model-ids.sh` | Modify | 単一引用符・バッククォート・`.mts`・JSON/YAML/TOML の値まで検出範囲を広げ、`--root` と除外理由のコメントを追加する |
+| `scripts/forbid-model-ids.sh` | Modify | 全ファイル・全行を名前で照合する方式に書き直し、`--root` と除外理由のコメントを追加する |
 | `scripts/check-origin-policy.py` | Modify | 対象ファイルの追加、OCR 自動選択の検出拡張、全 `services/*/uv.lock` の走査、`--root` を追加する |
 | `scripts/check-allowlist-sync.py` | Create | チャット用と Embedding 用の許可リストを 3 ファイルから読み、集合の差分で失敗する |
 | `scripts/sync-contracts.sh` | Modify | 出力 → TS 型生成 → 整形を決定的な順で行い、契約ずれテストを実行する |
@@ -1022,6 +1023,8 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | 10.5 | C19 |
 | 10.6 | C14 |
 | 10.7 | C14 |
+| 10.8 | C14 |
+| 10.9 | C9 |
 | 11.1 | C20 |
 | 11.2 | C20 |
 | 11.3 | C9 |

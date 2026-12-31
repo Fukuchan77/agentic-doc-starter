@@ -249,6 +249,17 @@ def test_check_content_matches_rejects_corrupt_zip(
     assert exc_info.value.status == 415
 
 
+def test_check_content_matches_rejects_unsupported_zip_version() -> None:
+    """zipfile raises NotImplementedError, not BadZipFile, for a future ZIP version."""
+    payload = bytearray(_make_zip([("[Content_Types].xml", b"<Types/>"), ("xl/workbook.xml", b"")]))
+    version_needed = payload.index(b"PK\x01\x02") + 6
+    payload[version_needed] = 99
+
+    with pytest.raises(ContentTypeMismatch) as exc_info:
+        check_content_matches(".xlsx", bytes(payload))
+    assert exc_info.value.status == 415
+
+
 def test_check_content_matches_never_decompresses_zip_entries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
