@@ -829,3 +829,16 @@
 | 結合テストの起動で片方が失敗したら、起動済みのもう片方を止める | `harness.spec.ts > stops the service that started when the other one fails to start` |
 | CVE-2026-137940 を監査から除外している判断を `reviewed-decisions.md` に記録した | `test_docs.py::test_real_repository_docs_complete` |
 | Next.js の生成物 `next-env.d.ts` を無視する | なし（`git check-ignore` で確認） |
+
+### [2026-12-31] 実装レビュー指摘 6 件の修正
+
+先にテストを書いて失敗を確認し、そのあと直した。
+
+| 直した内容 | 検出するテスト |
+|---|---|
+| `127.0.0.1` で開いた開発サーバーで画面が操作できない（`allowedDevOrigins`） | `security-headers.spec.ts > lets the dev server serve its scripts to 127.0.0.1` |
+| Web が全インターフェースで待ち受ける（`-H 127.0.0.1`） | `security-headers.spec.ts > listens on loopback only` |
+| 開発時の CSP に `unsafe-eval` がない（本番では許可しない） | `security-headers.spec.ts > allows eval for React debugging in development and nowhere else` |
+| Azurite の利用状況送信（`--disableTelemetry`） | `test_local_runtime.py::test_azurite_telemetry_is_disabled` |
+| 同じジョブの 2 本目の実行が承認待ちジョブを `failed` にする | `workflow.spec.ts > a second run for the same job` |
+| 状態画面が、存在しないジョブや未認証でも「待機中」のまま | `components.spec.tsx > job status polling errors`、`jobs-route.spec.ts`（UUID でない ID は 404） |

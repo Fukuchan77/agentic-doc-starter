@@ -232,3 +232,9 @@ def test_mlx_serve_binds_loopback_only_and_not_in_uv_lock() -> None:
         lock_text = lock_path.read_text(encoding="utf-8")
         assert 'name = "mlx-lm"' not in lock_text
         assert 'name = "vllm-mlx"' not in lock_text
+
+
+def test_azurite_telemetry_is_disabled() -> None:
+    """Azurite reports usage to Microsoft unless told not to."""
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert "--disableTelemetry" in compose["services"]["azurite"]["command"]

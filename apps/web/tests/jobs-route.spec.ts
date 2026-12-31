@@ -323,6 +323,27 @@ describe("GET /api/jobs/[jobId]", () => {
     expect(crossTenant.status).toBe(404);
     expect(await crossTenant.json()).toEqual({ code: "JOB_NOT_FOUND", message: "Job not found" });
 
+    // A job id that is not a UUID cannot name a job.
+    setServerDepsForTest({
+      agentApi: {
+        getJob: vi
+          .fn()
+          .mockResolvedValue(
+            err({ status: 422, code: "HTTP_422", message: "bad id", retriable: false }),
+          ),
+      } as unknown as AgentApiClient,
+      blobStore: createInMemoryBlobStore(),
+      inngestSender: { send: vi.fn() },
+      env: { APP_ENV: "local" },
+    });
+    const malformed = await getJob(
+      new Request("http://127.0.0.1:3000/api/jobs/not-a-uuid", {
+        headers: { cookie: cookieHeader() },
+      }),
+      { params: Promise.resolve({ jobId: "not-a-uuid" }) },
+    );
+    expect(malformed.status).toBe(404);
+
     for (const failure of [
       { status: 503, code: "HTTP_503", message: "down", retriable: true },
       { status: 200, code: "INVALID_RESPONSE", message: "bad json", retriable: false },

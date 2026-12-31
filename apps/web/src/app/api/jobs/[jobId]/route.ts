@@ -18,7 +18,8 @@ export async function GET(
   const { jobId } = await context.params;
   const result = await deps.agentApi.getJob(caller, jobId);
   if (!result.ok) {
-    if (result.error.status === 404 || result.error.status === 403) {
+    // 422 means the id is not a UUID, so it names no job either.
+    if (result.error.status !== null && [403, 404, 422].includes(result.error.status)) {
       return errorResponse(404, "JOB_NOT_FOUND", "Job not found");
     }
     return errorResponse(502, "UPSTREAM_UNAVAILABLE", "Agent API is unavailable");

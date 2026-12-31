@@ -12,12 +12,18 @@ import {
 } from "./steps/decision.ts";
 import type { StepFailure } from "./steps/outcome.ts";
 import { parseStep } from "./steps/parse.ts";
-import { buildRetriesExhaustedFailure, markExpiredStep, updateStatusStep } from "./steps/status.ts";
+import {
+  buildRetriesExhaustedFailure,
+  markExpiredStep,
+  startParsingStep,
+  updateStatusStep,
+} from "./steps/status.ts";
 
 export type DocumentReviewResult =
   | { readonly status: "completed"; readonly jobId: string; readonly created: boolean }
   | { readonly status: "rejected"; readonly jobId: string }
   | { readonly status: "expired"; readonly jobId: string }
+  | { readonly status: "skipped"; readonly jobId: string }
   | { readonly status: "failed"; readonly jobId: string; readonly failure: StepFailure };
 
 async function fetchLedgerEntries(
@@ -36,6 +42,8 @@ export function createDocumentReviewWorkflow(client: Inngest, deps: WorkflowDeps
     {
       id: "document-review-workflow",
       retries: 3,
+      // One live run per job: a run stays active while it waits for approval.
+      singleton: { key: 'event.data.tenantId + "/" + event.data.jobId', mode: "skip" },
       triggers: [jobRequestedEvent],
     },
     async ({ event, step }): Promise<DocumentReviewResult> => {
@@ -44,7 +52,10 @@ export function createDocumentReviewWorkflow(client: Inngest, deps: WorkflowDeps
 
       try {
         currentStepId = "mark-parsing";
-        await step.run("mark-parsing", () => updateStatusStep(deps, data, "parsing"));
+        const claim = await step.run("mark-parsing", () => startParsingStep(deps, data));
+        if (!claim.started) {
+          return { status: "skipped", jobId: data.jobId };
+        }
 
         currentStepId = "parse-document";
         const parsedOutcome = await step.run("parse-document", () => parseStep(deps, data));

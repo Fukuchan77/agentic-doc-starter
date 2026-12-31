@@ -235,3 +235,35 @@ describe("local-only dev identity UI", () => {
     expect(production).not.toContain("/dev/identity");
   });
 });
+
+describe("job status polling errors", () => {
+  async function pollOnce(status: number) {
+    vi.useFakeTimers();
+    const fetchFn = vi.fn(async () => Response.json({ code: "X" }, { status }));
+    const errors: string[] = [];
+    const stop = startJobStatusPolling(
+      "job-1",
+      () => undefined,
+      { fetchFn, setIntervalFn: setInterval, clearIntervalFn: clearInterval },
+      (message) => errors.push(message),
+    );
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2);
+    stop();
+    vi.useRealTimers();
+    return { calls: fetchFn.mock.calls.length, errors };
+  }
+
+  it("says that an unknown job does not exist and stops asking", async () => {
+    expect(await pollOnce(404)).toEqual({ calls: 1, errors: ["ジョブが見つかりません。"] });
+  });
+
+  it("asks for a dev identity and keeps polling", async () => {
+    const result = await pollOnce(401);
+    expect(result.calls).toBe(2);
+    expect(result.errors[0]).toBe("利用者が設定されていません。");
+  });
+
+  it("stays quiet while the Agent API is temporarily unavailable", async () => {
+    expect(await pollOnce(502)).toEqual({ calls: 2, errors: [] });
+  });
+});

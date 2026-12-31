@@ -387,6 +387,7 @@ _Traces:_ REQ-002, REQ-005, DES-C16
 ### Implementation Notes
 
 - 11.4 期限切れのテストは 168 周分のステップを再生するので単独でも約 2 秒かかる。並列の gate で 5 秒を超えたため、上限を 30 秒にしている。
+- 再配信で 2 本目の実行が承認待ちのジョブを `failed` にしないよう、`singleton` で同時実行を止め、`mark-parsing` の 409 は何も書かずに終える。
 
 ## 12. Web BFF と最小画面
 
@@ -442,6 +443,7 @@ _Traces:_ REQ-001, REQ-005, DES-C15
 - 12.4 ブラウザの `setInterval` や `fetch` は、オブジェクトのメソッドとして呼ぶと `Illegal invocation` になる。Node では起きないので、注入した関数は取り出してから呼ぶ。
 - 12.5 静的描画のテストでは `useEffect` が動かない。画面を開いたときの読み込みは E2E だけが確かめる。
 - 12.2 Vitest のカバレッジ下限は `--coverage` を付けないと働かない。
+- 開発サーバーと本番起動は `-H 127.0.0.1`（開発用識別に認証がないため）。`127.0.0.1` で開くには `allowedDevOrigins` が必要。開発時の CSP だけ `unsafe-eval` を許可する。
 
 ## 13. 結合テスト（子プロセスによる縦串）
 
@@ -548,6 +550,7 @@ _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015
 
 - Inngest Dev Server は既定で `inn.gs` に接続する。`DO_NOT_TRACK=1` で止まる（v1.60.0 で確認）。版を上げるときは外部通信を確認する。
 - CI の scripts ジョブは `services/doc` も同期する。`scripts/tests` が他のサービスの環境を使うときは、ジョブの同期もあわせて直す。
+- Azurite は既定で利用状況を Microsoft に送るので `--disableTelemetry` を付ける。
 
 ## 15. 手動実行用テスト（Ollama/MLX・Playwright・非機能計測）
 
