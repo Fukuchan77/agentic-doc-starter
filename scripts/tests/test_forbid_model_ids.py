@@ -33,12 +33,25 @@ def _run_gate(
     )
 
 
+def _git(root: Path, *args: str) -> None:
+    """Run a Git command in root."""
+    subprocess.run([BASH_BIN, "git", "-C", str(root), *args], check=True)  # noqa: S603
+
+
 def _write_file(root: Path, rel_path: str, content: str) -> Path:
     """Create a file relative to root with the given content."""
     target = root / rel_path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     return target
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """Return a Git repository that holds one clean file in the scanned scope."""
+    _git(tmp_path, "init", "--quiet")
+    _write_file(tmp_path, "apps/web/src/index.ts", 'export const profile = "fast";\n')
+    return tmp_path
 
 
 @pytest.mark.parametrize(
@@ -176,15 +189,15 @@ def _write_file(root: Path, rel_path: str, content: str) -> Path:
     ],
 )
 def test_detects_hardcoded_model_id_violations(
-    tmp_path: Path,
+    repo: Path,
     rel_path: str,
     content: str,
     expected_snippet: str,
 ) -> None:
     """Hardcoded model IDs in scanned source and config files must fail with file and line."""
-    _write_file(tmp_path, rel_path, content)
+    _write_file(repo, rel_path, content)
 
-    result = _run_gate(root=tmp_path)
+    result = _run_gate(root=repo)
 
     assert result.returncode == 1
     combined_output = f"{result.stdout}\n{result.stderr}"
@@ -192,27 +205,38 @@ def test_detects_hardcoded_model_id_violations(
     assert expected_snippet in combined_output
 
 
-def test_clean_temp_directory_passes(tmp_path: Path) -> None:
+def test_clean_temp_directory_passes(repo: Path) -> None:
     """A workspace without hardcoded model IDs exits 0 and prints OK."""
-    _write_file(tmp_path, "apps/web/src/index.ts", 'export const profile = "fast";\n')
-    _write_file(tmp_path, "packages/shared/src/config.mts", "export const role = 'approver';\n")
-    _write_file(tmp_path, "services/api/app/main.py", 'PROFILE = "reasoning"\n')
-    _write_file(tmp_path, "services/api/config.json", '{"profile": "fast"}\n')
-    _write_file(tmp_path, "services/api/config.yaml", "profile: fast\n")
-    _write_file(tmp_path, "services/api/config.toml", 'profile = "fast"\n')
+    _write_file(repo, "apps/web/src/index.ts", 'export const profile = "fast";\n')
+    _write_file(repo, "packages/shared/src/config.mts", "export const role = 'approver';\n")
+    _write_file(repo, "services/api/app/main.py", 'PROFILE = "reasoning"\n')
+    _write_file(repo, "services/api/config.json", '{"profile": "fast"}\n')
+    _write_file(repo, "services/api/config.yaml", "profile: fast\n")
+    _write_file(repo, "services/api/config.toml", 'profile = "fast"\n')
 
-    result = _run_gate(root=tmp_path)
-
-    assert result.returncode == 0
-    assert "OK" in result.stdout
-
-
-def test_empty_temp_directory_passes(tmp_path: Path) -> None:
-    """An empty root without apps, packages, or services directories exits 0 with OK."""
-    result = _run_gate(root=tmp_path)
+    result = _run_gate(root=repo)
 
     assert result.returncode == 0
     assert "OK" in result.stdout
+
+
+def test_scanning_nothing_is_an_error(tmp_path: Path) -> None:
+    """A scan that covers no file, or no Git repository, fails instead of reporting OK."""
+    outside_git = _run_gate(root=tmp_path)
+    _git(tmp_path, "init", "--quiet")
+    empty_repository = _run_gate(root=tmp_path)
+
+    assert outside_git.returncode == 2
+    assert empty_repository.returncode == 2
+    assert "no files to scan" in empty_repository.stderr
+
+
+def test_ignored_files_are_not_scanned(repo: Path) -> None:
+    """Dependencies and build output are skipped through .gitignore."""
+    _write_file(repo, ".gitignore", "node_modules/\n")
+    _write_file(repo, "apps/web/node_modules/pkg/index.ts", 'const model = "gpt-5";\n')
+
+    assert _run_gate(root=repo).returncode == 0
 
 
 @pytest.mark.parametrize(
@@ -255,20 +279,20 @@ def test_empty_temp_directory_passes(tmp_path: Path) -> None:
             'name = "gpt-5-mini"\n',
         ),
         (
-            "apps/web/node_modules/some-pkg/index.ts",
-            'const model = "granite4.2:8b";\n',
+            "services/api/README.md",
+            "Run it with gpt-5.\n",
         ),
     ],
 )
 def test_excluded_paths_are_allowed(
-    tmp_path: Path,
+    repo: Path,
     rel_path: str,
     content: str,
 ) -> None:
     """Allowlist SSOTs, tests, generated contracts, lockfiles, and vendor dirs exit 0."""
-    _write_file(tmp_path, rel_path, content)
+    _write_file(repo, rel_path, content)
 
-    result = _run_gate(root=tmp_path)
+    result = _run_gate(root=repo)
 
     assert result.returncode == 0
     assert "OK" in result.stdout
@@ -279,7 +303,7 @@ def test_every_exclusion_has_a_reason_comment() -> None:
     script_text = SCRIPT_PATH.read_text(encoding="utf-8")
     lines = script_text.splitlines()
 
-    array_names = ("EXCLUDE_DIRS", "EXCLUDE_PATH_PATTERNS")
+    array_names = ("EXCLUDES",)
     total_exclusions = 0
     total_reason_comments = 0
 
@@ -354,11 +378,11 @@ def _prohibited_tokens() -> tuple[str, ...]:
 
 
 @pytest.mark.parametrize("token", _prohibited_tokens())
-def test_detects_every_prohibited_origin_token(tmp_path: Path, token: str) -> None:
+def test_detects_every_prohibited_origin_token(repo: Path, token: str) -> None:
     """Every token the origin gate prohibits is also rejected as a hardcoded ID."""
-    _write_file(tmp_path, "apps/x/a.ts", f'const m = ["{token}x"];\n')
+    _write_file(repo, "apps/x/a.ts", f'const m = ["{token}x"];\n')
 
-    result = _run_gate(root=tmp_path)
+    result = _run_gate(root=repo)
 
     assert result.returncode == 1
     assert "apps/x/a.ts" in result.stdout
@@ -378,14 +402,14 @@ def test_detects_every_prohibited_origin_token(tmp_path: Path, token: str) -> No
     ],
 )
 def test_detects_prohibited_model_ids_in_any_syntax(
-    tmp_path: Path,
+    repo: Path,
     rel_path: str,
     content: str,
 ) -> None:
     """Prohibited IDs fail regardless of case, vendor prefix, or container syntax."""
-    _write_file(tmp_path, rel_path, content)
+    _write_file(repo, rel_path, content)
 
-    result = _run_gate(root=tmp_path)
+    result = _run_gate(root=repo)
 
     assert result.returncode == 1
     assert rel_path in result.stdout
@@ -394,89 +418,73 @@ def test_detects_prohibited_model_ids_in_any_syntax(
 @pytest.mark.parametrize(
     ("rel_path", "content"),
     [
-        ("apps/x/a.ts", '// Historical note: "granite4.2:8b" was evaluated here.\n'),
-        ("apps/x/a.ts", '  /* "qwen2.5" is prohibited */\n'),
-        ("apps/x/a.ts", '/**\n * Never use "BAAI/bge-m3".\n */\n'),
-        ("services/x/a.py", '    # "gpt-5-mini" was the old default\n'),
-        ("scripts/a.sh", '# e.g. "deepseek-r1" is rejected\n'),
-        ("services/x/a.yaml", "# model: gemini-pro\n"),
-        ("services/x/a.toml", '# model = "gpt-5"\n'),
-        ("apps/x/a.ts", 'const name = "dayi-report";\n'),
+        ("apps/x/a.ts", 'const m = "gpt-5"; // see apps/web/tests/a\n'),
+        ("services/x/a.py", 'M = "gpt-5"; P = "a/tests/b"\n'),
+        ("services/x/a.py", 'M = "a.spec.ts:gpt-5"\n'),
     ],
 )
-def test_comment_lines_and_embedded_substrings_pass(
-    tmp_path: Path,
-    rel_path: str,
-    content: str,
-) -> None:
-    """Comment-only lines and tokens inside an unrelated word are not violations."""
-    _write_file(tmp_path, rel_path, content)
+def test_exclusions_match_the_path_not_the_line(repo: Path, rel_path: str, content: str) -> None:
+    """Text on a line that looks like an excluded path must not hide a model ID."""
+    _write_file(repo, rel_path, content)
 
-    result = _run_gate(root=tmp_path)
-
-    assert result.returncode == 0, result.stdout
+    assert _run_gate(root=repo).returncode == 1
 
 
 @pytest.mark.parametrize(
     ("rel_path", "content"),
     [
-        ("apps/x/a.ts", '/* default */ const m = "gpt-5";\n'),
+        ("scripts/a.sh", "MODEL=granite4.2:8b\n"),
+        ("scripts/run", 'm="gpt-5"\n'),
+        ("services/x/Dockerfile", "ENV MODEL=granite4.2:8b\n"),
+        ("services/x/a.yaml", "m: >-\n  granite4.2:8b\n"),
+        ("services/x/a.py", 'M = "Granite4.2:8b"\n'),
+        ("services/x/a.py", 'M = "ollama:phi4"\n'),
+        ("apps/x/a.mjs", 'const model = "gpt-5";\n'),
+        ("apps/x/a.jsonc", '{"model": "gpt-5"}\n'),
+        ("docker-compose.yml", "x-model: granite4.2:8b\n"),
+        ("apps/x/a.ts", '// "gpt-5" was the old default\n'),
         ("apps/x/a.ts", '/*\n * note\n */ const m = "gpt-5";\n'),
-        ("apps/x/a.ts", 'class A {\n  #model = "gpt-5";\n}\n'),
-        ("apps/x/a.ts", 'const m = "gpt-5"; // default\n'),
-        ("services/x/a.py", 'M = "gpt-5"  # default\n'),
     ],
 )
-def test_code_beside_a_comment_is_still_detected(
-    tmp_path: Path,
-    rel_path: str,
-    content: str,
+def test_detects_model_ids_without_parsing_the_language(
+    repo: Path, rel_path: str, content: str
 ) -> None:
-    """Skipping comment lines must not hide code that shares a line with a comment."""
-    _write_file(tmp_path, rel_path, content)
+    """Any file type, quoting style, letter case or comment is matched the same way."""
+    _write_file(repo, rel_path, content)
 
-    result = _run_gate(root=tmp_path)
-
-    assert result.returncode == 1
-
-
-@pytest.mark.parametrize("suffix", ["js", "jsx", "mjs", "cjs", "cts"])
-def test_detects_model_ids_in_every_javascript_suffix(tmp_path: Path, suffix: str) -> None:
-    """Every JavaScript and TypeScript source suffix is scanned."""
-    rel_path = f"apps/x/a.{suffix}"
-    _write_file(tmp_path, rel_path, 'const model = "gpt-5";\n')
-
-    result = _run_gate(root=tmp_path)
+    result = _run_gate(root=repo)
 
     assert result.returncode == 1
     assert rel_path in result.stdout
 
 
-@pytest.mark.parametrize("suffix", ["js", "jsx", "mjs", "cjs", "cts"])
-def test_javascript_comments_and_spec_files_pass(tmp_path: Path, suffix: str) -> None:
-    """Comment-only lines and spec files are ignored for every suffix."""
-    _write_file(tmp_path, f"apps/x/a.{suffix}", '// "gpt-5"\n/*\n * "gpt-5"\n */\n')
-    _write_file(tmp_path, f"apps/x/a.spec.{suffix}", 'const model = "gpt-5";\n')
+def test_token_inside_an_unrelated_word_passes(repo: Path) -> None:
+    """A prohibited token counts only at the start of a word."""
+    _write_file(repo, "apps/x/a.ts", 'const name = "dayi-report";\n')
 
-    result = _run_gate(root=tmp_path)
-
-    assert result.returncode == 0, result.stdout
+    assert _run_gate(root=repo).returncode == 0
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        'const s = {\n  * model() { const model = "gpt-5"; yield model; },\n};\n',
-        'const n = 2\n  * pick("gpt-5");\n',
-        '/* closed */\nclass A {\n  * m() { yield "gpt-5"; }\n}\n',
-        '/*\n * note\n */\nclass A {\n  * m() { yield "gpt-5"; }\n}\n',
-        'const glob = "src/**/*.ts";\nclass A {\n  * m() { yield "gpt-5"; }\n}\n',
-    ],
-)
-def test_leading_asterisk_outside_a_block_comment_is_code(tmp_path: Path, content: str) -> None:
-    """A line starting with an asterisk is a comment only inside a block comment."""
-    _write_file(tmp_path, "apps/x/a.ts", content)
+def test_new_allowlist_entries_are_detected_without_editing_the_gate(tmp_path: Path) -> None:
+    """The vocabulary follows the allowlist, so a new model family needs no regex change."""
+    for rel_path in (
+        "scripts/forbid-model-ids.sh",
+        "scripts/check-origin-policy.py",
+        "packages/config/src/model-allowlist.ts",
+    ):
+        _write_file(tmp_path, rel_path, (REPO_ROOT / rel_path).read_text(encoding="utf-8"))
+    allowlist = tmp_path / "packages/config/src/model-allowlist.ts"
+    text = allowlist.read_text(encoding="utf-8")
+    allowlist.write_text(text.replace('"azure:gpt-5",', '"azure:gpt-5",\n  "azure:newfamily",'))
+    _write_file(tmp_path, "apps/x/a.ts", 'const m = "newfamily";\n')
+    _git(tmp_path, "init", "--quiet")
 
-    result = _run_gate(root=tmp_path)
+    result = subprocess.run(  # noqa: S603
+        [BASH_BIN, "bash", str(tmp_path / "scripts/forbid-model-ids.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
     assert result.returncode == 1
+    assert "apps/x/a.ts:1:" in result.stdout

@@ -48,6 +48,16 @@ jobs:
       - run: uv run --directory services/doc pyright
       - run: uv run --directory services/doc pytest
 
+  scripts-tests:
+    name: Repository scripts (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@v2
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --directory services/api --all-groups --locked
+      - run: uv run --directory services/api pytest --no-cov ../../scripts/tests
+
   contracts-and-policy:
     name: Contracts Drift & Origin/Model Policy
     runs-on: ubuntu-latest
@@ -66,13 +76,14 @@ jobs:
     name: CI Gate
     runs-on: ubuntu-latest
     if: always()
-    needs: [ts-checks, py-api-checks, py-doc-checks, contracts-and-policy]
+    needs: [ts-checks, py-api-checks, py-doc-checks, scripts-tests, contracts-and-policy]
     steps:
       - name: Verify all required checks succeeded
         run: |
           if [ "${{ needs.ts-checks.result }}" != "success" ] || \
              [ "${{ needs.py-api-checks.result }}" != "success" ] || \
              [ "${{ needs.py-doc-checks.result }}" != "success" ] || \
+             [ "${{ needs.scripts-tests.result }}" != "success" ] || \
              [ "${{ needs.contracts-and-policy.result }}" != "success" ]; then
             echo "One or more CI jobs failed."
             exit 1

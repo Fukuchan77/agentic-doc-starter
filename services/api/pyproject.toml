@@ -44,14 +44,27 @@ extend-exclude = ["*.md"]
 [tool.ruff.lint]
 select = [
   "E", "W", "F", "I", "B", "BLE", "UP", "RUF",
-  "S", "A", "SIM", "T20", "D", "N", "C4", "C90", "TC", "PT",
+  "S", "A", "SIM", "T20", "D", "N", "C4", "C90", "TC", "PT", "TID251",
 ]
 ignore = ["E501", "D105", "D107"]
 
 [tool.ruff.lint.per-file-ignores]
 "app/api/**/*.py" = ["TC001", "TC002", "TC003"]
 "app/main.py" = ["TC001", "TC002", "TC003"]
-"tests/**/*.py" = ["S101", "S105", "S106", "D"]
+"tests/**/*.py" = ["S101", "S105", "S106", "D", "TID251"]
+# The only module that may construct a model; it checks the allowlist first.
+"app/llm/factory.py" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pydantic_ai.Agent".msg = "Build agents through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.agent".msg = "Build agents through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.direct".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.embeddings".msg = "Build models through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.models".msg = "Build models through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.providers".msg = "Build models through app.llm.factory, which enforces the model allowlist."
+"anthropic".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+"google.genai".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+"openai".msg = "Call models through app.llm.factory, which enforces the model allowlist."
 
 [tool.ruff.lint.flake8-type-checking]
 # Pydantic evaluates these annotations at runtime, so their imports must stay at module level.
