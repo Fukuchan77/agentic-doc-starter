@@ -86,13 +86,13 @@ export interface components {
              */
             job_id: string;
             /** Subtotal Amount */
-            subtotal_amount: number | string;
+            subtotal_amount: string;
             /** Tax Amount */
-            tax_amount: number | string;
+            tax_amount: string;
             /** Tenant Id */
             tenant_id: string;
             /** Total Amount */
-            total_amount: number | string;
+            total_amount: string;
         };
         /**
          * ApprovalDecisionRequest

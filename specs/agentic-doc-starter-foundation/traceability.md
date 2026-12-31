@@ -26,5 +26,5 @@ with an empty Task column, is a coverage gap. `DES-C#` = plan component C#.
 
 ## Gaps
 
-- None. All 164 acceptance criteria (1.1–16.9) are mapped to at least one task in tasks.md;
+- None. All 165 acceptance criteria (1.1–16.9) are mapped to at least one task in tasks.md;
   every task traces to at least one requirement.

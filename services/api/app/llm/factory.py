@@ -7,16 +7,15 @@ response_format and tool definitions are combined. Wrapping structured outputs i
 
 from __future__ import annotations
 
-from typing import Literal, TypeVar
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 from pydantic_ai import Agent, ToolOutput
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from app.config.settings import Settings
-
-TOutput = TypeVar("TOutput", bound=BaseModel)
+if TYPE_CHECKING:
+    from app.config.settings import Settings
 
 
 def resolve_model_spec(settings: Settings, profile: Literal["fast", "reasoning"]) -> str:
@@ -24,7 +23,9 @@ def resolve_model_spec(settings: Settings, profile: Literal["fast", "reasoning"]
     return settings.llm_profile_fast if profile == "fast" else settings.llm_profile_reasoning
 
 
-def build_pydantic_model(settings: Settings, profile: Literal["fast", "reasoning"]) -> OpenAIChatModel | str:
+def build_pydantic_model(
+    settings: Settings, profile: Literal["fast", "reasoning"]
+) -> OpenAIChatModel | str:
     """Build a Pydantic AI model instance from the configured logical profile."""
     spec = resolve_model_spec(settings, profile)
     provider, _, model_name = spec.partition(":")
@@ -43,7 +44,7 @@ def build_pydantic_model(settings: Settings, profile: Literal["fast", "reasoning
     return spec
 
 
-def build_tool_output_agent(
+def build_tool_output_agent[TOutput: BaseModel](
     *,
     settings: Settings,
     profile: Literal["fast", "reasoning"],

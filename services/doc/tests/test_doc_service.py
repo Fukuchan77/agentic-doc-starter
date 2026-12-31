@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from llama_index.core.schema import TextNode
 
 from app.main import create_app, get_parser
+from app.parsing import DocumentParsingError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,3 +46,22 @@ def test_parse_accepts_pdf_with_fake_parser() -> None:
     payload = response.json()
     assert payload["filename"] == "invoice.pdf"
     assert payload["chunk_count"] == 1
+
+
+class _FailingParser:
+    def parse(self, path: Path) -> list[BaseNode]:
+        msg = f"cannot open {path}"
+        raise DocumentParsingError(msg)
+
+
+def test_parse_failure_does_not_leak_the_staged_path() -> None:
+    application = create_app()
+    application.dependency_overrides[get_parser] = _FailingParser
+    client = TestClient(application)
+
+    response = client.post(
+        "/api/v1/parse",
+        files={"file": ("broken.pdf", b"%PDF-1.7 broken", "application/pdf")},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "DOCUMENT_PARSE_FAILED"}

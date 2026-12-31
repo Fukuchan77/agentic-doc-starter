@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
-      - run: uv sync --directory services/api --all-groups --frozen || uv sync --directory services/api --all-groups
+      - run: uv sync --directory services/api --all-groups --locked
       - run: uv run --directory services/api ruff check .
       - run: uv run --directory services/api ruff format --check .
       - run: uv run --directory services/api pyright
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
-      - run: uv sync --directory services/doc --all-groups --frozen || uv sync --directory services/doc --all-groups
+      - run: uv sync --directory services/doc --all-groups --locked
       - run: uv run --directory services/doc ruff check .
       - run: uv run --directory services/doc ruff format --check .
       - run: uv run --directory services/doc pyright
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
       - run: pnpm install --frozen-lockfile
-      - run: uv sync --directory services/api --all-groups --frozen || uv sync --directory services/api --all-groups
+      - run: uv sync --directory services/api --all-groups --locked
       - run: bash scripts/forbid-model-ids.sh
       - run: uv run --directory services/api python ../../scripts/check-origin-policy.py
       - run: bash scripts/sync-contracts.sh

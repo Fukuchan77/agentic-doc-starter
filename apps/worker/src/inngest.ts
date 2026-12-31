@@ -1,7 +1,4 @@
-import {
-  JobApprovalDecidedEventSchema,
-  JobRequestedEventSchema,
-} from "@starter/schemas/workflows";
+import { JobApprovalDecidedEventSchema, JobRequestedEventSchema } from "@starter/schemas/workflows";
 import { Inngest } from "inngest";
 
 export const inngest = new Inngest({ id: "agentic-doc-starter" });

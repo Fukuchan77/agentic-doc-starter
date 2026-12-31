@@ -8,6 +8,8 @@ dependencies = [
   "fastapi>=0.150.0",
   "httpx>=0.28.1",
   "llama-index-core>=0.14.25",
+  # rapidocr is excluded below; it was the only route to cv2, which table structure needs.
+  "opencv-python-headless>=4.6.0.66,<6",
   "llama-index-embeddings-ollama>=0.10.0",
   "llama-index-node-parser-docling>=0.5.0",
   "llama-index-readers-docling>=0.5.0",
@@ -24,6 +26,12 @@ hf-local = [
 [build-system]
 requires = ["uv_build>=0.13.1,<0.15.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+# US/EU/JP origin policy: Docling pulls RapidOCR in by default. OCR is pinned in app/parsing.py.
+exclude-dependencies = ["rapidocr"]
+# Pinned so a developer's global setting does not leak into uv.lock (matches the current lock).
+exclude-newer = "24 hours"
 
 [tool.uv.build-backend]
 module-root = ""

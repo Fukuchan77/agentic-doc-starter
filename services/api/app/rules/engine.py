@@ -37,8 +37,7 @@ def evaluate_document_rules(
                 rule_code="AMOUNT_TOTAL_MATCH",
                 status="block",
                 message=(
-                    f"Arithmetic mismatch: subtotal ({subtotal}) + tax ({tax}) "
-                    f"!= total ({total})."
+                    f"Arithmetic mismatch: subtotal ({subtotal}) + tax ({tax}) != total ({total})."
                 ),
             )
         )
@@ -64,15 +63,3 @@ def evaluate_document_rules(
         )
 
     return checks
-
-
-def requires_hitl_gate(
-    *,
-    checks: list[DeterministicCheck],
-    confidence: float,
-    threshold: float,
-) -> bool:
-    """Return True if any deterministic rule failed/warned or confidence is below threshold."""
-    if any(check.status in ("block", "warning") for check in checks):
-        return True
-    return confidence < threshold

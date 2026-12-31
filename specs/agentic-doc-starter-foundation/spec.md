@@ -137,6 +137,7 @@ LLM の構造化出力と、LLM に委ねない決定論ルールを組み合わ
 4.10 THE Agent API SHALL 金額を浮動小数点で扱わず、JSON では指数表記を含まない 10 進文字列で出力する。
 4.11 WHEN 提案を作成する, THE Agent API SHALL ジョブの起票者を RequestContext から記録し、当該ジョブとテナントに紐づく承認トークンを承認フローで利用可能にする。
 4.12 THE Agent API SHALL 信頼度と `APPROVAL_THRESHOLD` の結果を承認者への参考情報として扱い、承認の要否を決める入力にしない。
+4.13 IF ローカルプロバイダ（`ollama`・`mlx`）で、LLM へ渡すユーザーメッセージの推定トークン数が入力予算（コンテキスト長から 2048 を引いた値）を超える, THEN THE Agent API SHALL LLM を呼ばず、分類 `manual_review` の提案を返し、決定論チェックに `DOCUMENT_EXCEEDS_CONTEXT`（`warning`）を追加する。
 
 ### Requirement 5: リクエストコンテキストとアクセスガード
 

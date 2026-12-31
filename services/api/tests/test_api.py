@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -86,3 +87,31 @@ def test_approval_enforces_sod_and_single_use_token() -> None:
         },
     )
     assert replay.status_code == 409
+
+
+def _analyze_payload(**amounts: object) -> dict[str, object]:
+    return {
+        "job_id": str(uuid4()),
+        "tenant_id": "tenant-local",
+        "document_text": "Small stationery invoice.",
+        "subtotal_amount": "100",
+        "tax_amount": "10",
+        "total_amount": "110",
+        "evidence_refs": [
+            {"page_number": 1, "x0": 0.1, "y0": 0.2, "x1": 0.5, "y1": 0.3, "snippet": "110"}
+        ],
+    } | amounts
+
+
+def test_analyze_requires_approval_even_when_every_check_passes() -> None:
+    client = TestClient(create_app())
+    body = client.post("/api/v1/proposals/analyze", json=_analyze_payload()).json()
+    assert all(check["status"] == "pass" for check in body["deterministic_checks"])
+    assert body["requires_hitl"] is True
+
+
+@pytest.mark.parametrize("amount", [110, 110.0, "1e3", "1_000", " 110", "NaN"])
+def test_analyze_rejects_amounts_that_are_not_decimal_strings(amount: object) -> None:
+    client = TestClient(create_app())
+    response = client.post("/api/v1/proposals/analyze", json=_analyze_payload(total_amount=amount))
+    assert response.status_code == 422

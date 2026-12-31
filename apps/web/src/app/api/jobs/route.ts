@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
  * dispatching to Inngest (apps/worker).
  */
 export async function POST(request: Request): Promise<NextResponse> {
-  const body: unknown = await request.json();
+  // A malformed body becomes `undefined` and fails validation below (400, not 500).
+  const body: unknown = await request.json().catch(() => undefined);
   const parsed = JobRequestedEventSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
