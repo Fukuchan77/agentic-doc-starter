@@ -128,17 +128,30 @@ Extension（既存の骨組みを縦串で接続）+ 外部依存の追加を伴
 |------------|---------|---------|---------|-----------------|-------------|------------------------|----------|
 | `inngest`（apps/worker、apps/web） | 3.54.2 → 4.28.1 | 耐久ワークフロー、Web からのイベント発行 | Apache-2.0 | なし | 23 | Inngest Inc.（米国）/ `github.com/inngest/inngest-js` | npm `latest`、2026-12-18 公開（`minimumReleaseAge` 4320 分を満たす） |
 | `@inngest/test`（tests/integration、apps/worker dev） | 1.0.0 | Inngest のテスト用エンジン | Apache-2.0 | なし | 2 | Inngest Inc.（米国）/ `github.com/inngest/inngest-js` | npm、peer `inngest ^4.0.0`、2026-03-25 公開 |
-| `@azure/storage-blob`（apps/web、apps/worker） | 12.34.0 | Azurite / Azure Blob への保存・取得 | MIT | なし | 15 | Microsoft（米国）/ `github.com/Azure/azure-sdk-for-js` | npm、2026-09-24 公開 |
+| `@azure/storage-blob`（packages/service-clients。apps/web・apps/worker はこのパッケージ経由で使う） | 12.34.0 | Azurite / Azure Blob への保存・取得 | MIT | なし | 15 | Microsoft（米国）/ `github.com/Azure/azure-sdk-for-js` | npm、2026-09-24 公開 |
 | `@playwright/test`（apps/web dev） | 1.66.1 | 手動実行用ブラウザ E2E | Apache-2.0 | なし（ブラウザ本体は `playwright install` で明示取得） | 1 | Microsoft（米国）/ `github.com/microsoft/playwright` | npm、2026-12-17 公開 |
 | `@vitest/coverage-v8`（ルート dev） | 5.1.2 | TS のブランチカバレッジ（vitest 5.1.2 と一致） | MIT | なし | 10 | Vitest チーム（OSS）/ `github.com/vitest-dev/vitest` | npm |
 | `pypdfium2`（services/doc dev） | 5.16.1（推移的依存を dev に明示） | 結合テスト用の軽量 PDF パーサ | BSD-3-Clause / Apache-2.0（同梱 PDFium は BSD-3-Clause） | —（ビルド済み wheel。PDFium バイナリを同梱） | 0 | pypdfium2-team / `github.com/pypdfium2-team/pypdfium2`（PDFium は Google、米国） | `services/doc/uv.lock:2192`、`.venv` の METADATA |
 | `python-pptx`（services/doc dev） | 1.0.2（推移的依存を dev に明示） | テスト用 PPTX の生成 | MIT | —（純 Python wheel） | 4 | `github.com/scanny/python-pptx`（OSS） | `services/doc/uv.lock:2307`、`.venv` の METADATA |
 | `openpyxl`（services/doc dev） | 3.1.5（推移的依存を dev に明示） | テスト用 XLSX の生成 | MIT | —（純 Python wheel） | 1 | `foss.heptapod.net/openpyxl/openpyxl`（OSS） | `services/doc/uv.lock:1790`、`.venv` の METADATA |
+| `pyyaml`（services/api dev） | 6.0.5（推移的依存を dev に明示） | ワークフロー定義の構造テスト | MIT | —（対象環境はビルド済み wheel。sdist はビルドスクリプトを実行する） | 0 | yaml.org の `github.com/yaml/pyyaml`。作者 Kirill Simonov（プロフィール上はシカゴ）、PyPI の所有者は ingy・nitzmahone・tinita（tinita はベルリン） | `services/api/uv.lock`、PyPI 6.0.5 のメタデータ（2026-12-31） |
+| `opencv-python-headless`（services/doc） | 5.1.0.95（`rapidocr` 経由だった推移的依存を直接依存へ） | Docling の表構造解析が `cv2` を使う | Apache-2.0（同梱 FFmpeg は LGPL-2.1） | —（ビルド済み wheel） | 1（`numpy`） | `github.com/opencv/opencv-python`。本体の開発元は下の「OpenCV の開発元」 | `services/doc/uv.lock`、METADATA、下の出典（2026-12-31） |
 | `inngest/inngest` イメージ（docker compose） | v1.60.0 | ローカル Dev Server（`127.0.0.1` のみ、非公開運用） | SSPL-1.0（Inngest Inc.、2022。3 年後に Apache-2.0 へ移行）。未改変の実行はローカル開発で許可されるが、第三者へのサービス提供は SSPL 第 13 条の対象 | — | — | Inngest Inc.（米国）/ Docker Hub 公式 | Docker Hub、2026-12-24。ライセンスは `github.com/inngest/inngest` LICENSE で確認（2026-12-30）。固定するのは digest（`v1.60.0` のタグを digest に固定して記録する） |
 
 npm の 5 件は `pnpm view <pkg>@<ver> license repository.url scripts` で確認した（2026-12-30）。preinstall・install・postinstall はいずれも定義がなく、`strictDepBuilds` の許可追加は要らない。Direct deps は `pnpm view <pkg>@<ver> dependencies` の件数。Dev Server イメージのライセンスは実装時に確認し、問題があれば reviewed-decisions に記録する。
 
-新規 Python 依存はない（`anyio` は FastAPI の依存として既存、`hashlib`・`secrets`・`hmac` は標準ライブラリ）。
+lock に新しく増える Python パッケージはない（`pyyaml`・`opencv-python-headless` を含む表の Python 依存は、いずれも以前から lock にある）。`anyio` は FastAPI の依存として既存、`hashlib`・`secrets`・`hmac` は標準ライブラリ。
+
+### OpenCV の開発元（憲章 1 の適用は判断待ち）
+
+2026-12-31 に公開情報で確認した。開発者ごとの所在地や貢献の割合は確認していない。
+
+- 運営は非営利の Open Source Vision Foundation（<https://opencv.org/about/>）。代表は Gary Bradski、CEO は Satya Mallick（<https://opencv.org/leadership/>）。
+- 現在の中核の貢献組織は Big Vision、Xperience AI、中国・深圳の研究機関 AIRS が支える OpenCV China チーム（<https://github.com/opencv/opencv/wiki/Contributors>）。
+- OpenCV 5 の発表は Big Vision、OpenCV China（RISC-V・組み込み対応を主に担当）、OpenCV.ai を開発側として挙げる（<https://opencv.org/opencv-5/>）。OpenCV.ai の所在地は確認していない。
+- 沿革: 開発チームは Intel 内で始まり、Itseez を経て 2016 年に Intel に戻った。2019 年以降の中核は Intel、OpenCV China、xperience.ai に分かれた（<https://opencv.org/anniversary/>）。Intel ロシアの技術者も主要な貢献者だった（<https://en.wikipedia.org/wiki/OpenCV>）。
+
+憲章 1 は、中国・ロシア等で開発・管理されるライブラリを使わないと定める。管理は非営利財団だが、中国のチームが現在の中核の一つなので、該当するかは利用者の判断が要る。使わない場合は `DOCLING_DO_TABLE_STRUCTURE=false` にして直接依存を外せる（PDF の表構造は解析されなくなる）。
 
 ## Architecture decisions
 
