@@ -268,7 +268,7 @@ stateDiagram-v2
 ### C7. Upload Guard（services/doc `app/uploads.py`）
 
 - **Responsibility**: アップロードの拡張子・サイズ・内容形式を検査し、一時ディレクトリに安全に置く。
-- **Public interface**: `async read_bounded(file, limit) -> bytes`（`limit + 1` バイトまでしか読まない）、`check_extension(filename) -> SupportedExtension`（`.pdf` `.pptx` `.xlsx` のみ）、`check_content_matches(extension, data) -> None`（`filetype` で PDF・PPTX・XLSX を個別に判定する。ZIP であることだけでは受理しない）、`staged_file(data, extension) -> ContextManager[Path]`（`tempfile.TemporaryDirectory` 内の `document{ext}`、終了時に削除）。例外は `UnsupportedFileType`(415)、`ContentTypeMismatch`(415)、`UploadTooLarge`(413)。
+- **Public interface**: `async read_bounded(file, limit) -> bytes`（`limit + 1` バイトまでしか読まない）、`check_extension(filename) -> SupportedExtension`（`.pdf` `.pptx` `.xlsx` のみ）、`check_content_matches(extension, data) -> None`（PDF は先頭の `%PDF-` を確認する。PPTX・XLSX は標準ライブラリの `zipfile` でエントリ名の一覧だけを読み（展開しない）、`[Content_Types].xml` と本体（`ppt/presentation.xml` / `xl/workbook.xml`）の両方があることを確認する。エントリの並び順と位置に依存しない。ZIP であることだけでは受理せず、壊れた ZIP は不一致にする）、`staged_file(data, extension) -> ContextManager[Path]`（`tempfile.TemporaryDirectory` 内の `document{ext}`、終了時に削除）。例外は `UnsupportedFileType`(415)、`ContentTypeMismatch`(415)、`UploadTooLarge`(413)。
 - **Owns**: ファイル名のサニタイズ（応答用に `Path(name).name` を 255 文字に切り詰め。パスには使わない）。
 - **Does NOT own**: 解析（C8）、認可。
 - **Requirements**: 3.2, 3.3, 3.4, 3.5
@@ -631,7 +631,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `services/doc/app/parsing.py` | Modify | `DocumentParser` の戻り値を座標付きの `ParsedDocument` に変え、OCR 固定とトークナイザ選択を維持する |
 | `services/doc/app/runtime.py` | Create | アプリ単位で変換器を 1 度だけ作る `ParserProvider` と、`CapacityLimiter` による `ParseLimiter` を提供する |
 | `services/doc/app/config.py` | Modify | Embedding のバックエンドとモデルの組、`granite-embedding:278m` の上限、`DOC_MAX_CONCURRENCY` と RAM プロファイルの起動時検査、トークナイザ対応表を追加する |
-| `services/doc/pyproject.toml` | Modify | `filetype` を直接依存に、`pypdfium2`・`python-pptx`・`openpyxl` を dev 依存に明示し、カバレッジ計測を有効にする |
+| `services/doc/pyproject.toml` | Modify | `pypdfium2`・`python-pptx`・`openpyxl` を dev 依存に明示し、カバレッジ計測を有効にする |
 | `services/doc/uv.lock` | Modify | 依存の明示に伴うロックの更新 |
 | `services/doc/tests/conftest.py` | Create | スキップ数 0 の強制とテスト用アプリのフィクスチャを提供する |
 | `services/doc/tests/test_doc_service.py` | Modify | 既存の 415・200 のテストを座標付き応答の契約に合わせる。全ステータスで `Cache-Control: no-store` を確認する |
@@ -890,7 +890,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 
 | Principle | Status | Notes |
 |-----------|--------|-------|
-| 1. 欧米・日本オリジン限定 | ✅ | 追加依存は Inngest（米国）、Microsoft（Azure SDK、Playwright）、Vitest（OSS、欧州・米国）、filetype、pypdfium2、python-pptx、openpyxl（推移的依存の明示）。モデル ID は正本 3 ファイルのみ。ゲートの検出範囲を拡張し、許可リスト同期を自動検査（C14）。`mlx-serve.sh` の `qwen3_coder` パーサ名は解消を試み、残す場合は reviewed-decisions に記録 |
+| 1. 欧米・日本オリジン限定 | ✅ | 追加依存は Inngest（米国）、Microsoft（Azure SDK、Playwright）、Vitest（OSS、欧州・米国）、pypdfium2、python-pptx、openpyxl（推移的依存の明示）。モデル ID は正本 3 ファイルのみ。ゲートの検出範囲を拡張し、許可リスト同期を自動検査（C14）。`mlx-serve.sh` の `qwen3_coder` パーサ名は解消を試み、残す場合は reviewed-decisions に記録 |
 | 2. 決定論ゲートは LLM の上位 | ✅ | すべてのジョブで HITL 必須とし、LLM の出力は承認の要否に影響しない。`block` は分類を `manual_review` にする。LLM 失敗は `manual_review`。本文はデータ区切りで渡し instructions に入れない。金額は LLM に抽出させない（C3） |
 | 3. ガバナンスの機械的強制 | ✅ | SoD は RequestContext から（C1、C4）。トークンは単回消費・`compare_digest`・非出力。台帳は追記専用・整合性検証あり（C5）。越境は 404。commit は Agent API が高々 1 回を強制（C2） |
 | 4. 契約は FastAPI が正本 | ✅ | 新エンドポイントはすべて services/api の Pydantic モデル。TS は生成型に `satisfies` で結び付けた Zod で検証。生成物をコミットし CI で差分検査（C19）。Python サービス間の import なし。`workflows.ts` は Inngest を import しない（テストで検査） |

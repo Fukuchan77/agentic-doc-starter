@@ -95,8 +95,8 @@ Extension（既存の骨組みを縦串で接続）+ 外部依存の追加を伴
 ### 補助ライブラリ（内容形式判定）
 
 - **Question**: 要件 3.3（内容から判定した形式と拡張子の一致）に何を使うか。
-- **Findings**: `filetype 1.2.0`（MIT、作者はスペイン）が Document Service の `uv.lock` に推移的依存として既にある。PDF と OOXML（DOCX/PPTX/XLSX）をマジックバイトで判定できる。HTML と CSV はテキスト形式なので判定できない。
-- **Decision**: `filetype` を直接依存に昇格する（対象は PDF・PPTX・XLSX）。PPTX・XLSX は ZIP かどうかではなく個別の形式まで判定し、改名した DOCX や単なる ZIP を拒否する。HTML と CSV は許可形式から外したため、内容判定をしない。
+- **Findings**: `filetype 1.2.0` は Document Service の `uv.lock` に推移的依存として既にあるが、OOXML の判定は ZIP のエントリの並び順と読み込む先頭の範囲（約 8 KB）に依存する。2026-12-31 の確認では、エントリを並べ替えた PPTX（Docling は正常に変換できた）と、先頭側に大きなエントリを置いた PPTX・XLSX が、ただの ZIP と判定された。
+- **Decision（2026-12-31 改訂）**: `filetype` は使わず、依存を追加しない。PDF は先頭の `%PDF-` を確認する。PPTX・XLSX は標準ライブラリの `zipfile` でエントリ名の一覧を読み、`[Content_Types].xml` と本体（`ppt/presentation.xml` / `xl/workbook.xml`）の両方があることを確認して、改名した DOCX や単なる ZIP を拒否する。本体を別の名前で出力するツールのファイルは拒否される（`python-pptx`・`openpyxl` の出力はこの名前を使う。Office 製品が保存した実ファイルでは未確認）。
 - **Evidence**: `services/doc/uv.lock:696-697`。
 
 ### Python 依存の脆弱性監査
@@ -131,7 +131,6 @@ Extension（既存の骨組みを縦串で接続）+ 外部依存の追加を伴
 | `@azure/storage-blob`（apps/web、apps/worker） | 12.34.0 | Azurite / Azure Blob への保存・取得 | MIT | なし | 15 | Microsoft（米国）/ `github.com/Azure/azure-sdk-for-js` | npm、2026-09-24 公開 |
 | `@playwright/test`（apps/web dev） | 1.66.1 | 手動実行用ブラウザ E2E | Apache-2.0 | なし（ブラウザ本体は `playwright install` で明示取得） | 1 | Microsoft（米国）/ `github.com/microsoft/playwright` | npm、2026-12-17 公開 |
 | `@vitest/coverage-v8`（ルート dev） | 5.1.2 | TS のブランチカバレッジ（vitest 5.1.2 と一致） | MIT | なし | 10 | Vitest チーム（OSS）/ `github.com/vitest-dev/vitest` | npm |
-| `filetype`（services/doc） | 1.2.0（推移的依存を直接依存へ） | 内容形式判定 | MIT | —（純 Python wheel） | 0 | Tomas Aparicio（スペイン）/ `github.com/h2non/filetype.py` | `services/doc/uv.lock:696`、`.venv` の METADATA |
 | `pypdfium2`（services/doc dev） | 5.16.1（推移的依存を dev に明示） | 結合テスト用の軽量 PDF パーサ | BSD-3-Clause / Apache-2.0（同梱 PDFium は BSD-3-Clause） | —（ビルド済み wheel。PDFium バイナリを同梱） | 0 | pypdfium2-team / `github.com/pypdfium2-team/pypdfium2`（PDFium は Google、米国） | `services/doc/uv.lock:2192`、`.venv` の METADATA |
 | `python-pptx`（services/doc dev） | 1.0.2（推移的依存を dev に明示） | テスト用 PPTX の生成 | MIT | —（純 Python wheel） | 4 | `github.com/scanny/python-pptx`（OSS） | `services/doc/uv.lock:2307`、`.venv` の METADATA |
 | `openpyxl`（services/doc dev） | 3.1.5（推移的依存を dev に明示） | テスト用 XLSX の生成 | MIT | —（純 Python wheel） | 1 | `foss.heptapod.net/openpyxl/openpyxl`（OSS） | `services/doc/uv.lock:1790`、`.venv` の METADATA |
