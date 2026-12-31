@@ -54,7 +54,7 @@ _Traces:_ REQ-005, REQ-009, REQ-011, DES-C1, DES-C9, DES-C11
   _Traces:_ REQ-009, REQ-011, REQ-004, REQ-012, DES-C9
   _Done when:_ `LLM_PROFILE_FAST=ollama:granite4.2:8b` と `LLM_PROFILE_REASONING=ollama:granite4.2:8b` が解決される; 許可リスト外（例 `ollama:not-allowed:1b`）は `ValidationError` で、メッセージに `ALLOWED_CHAT_MODELS` を含む; `OLLAMA_BASE_URL=http://192.168.0.5:11434/v1`、`http://localhost:11434/v1` は拒否され、`http://127.0.0.1:11434/v1` は受理される（`MLX_BASE_URL` も同じ）; `LOCAL_RAM_PROFILE=16gb` は `OLLAMA_CONTEXT_LENGTH=8192` を受理し `8193` を拒否する; 同 16gb で両プロファイルが別のローカルモデル（`ollama:granite4.2:8b` と `ollama:granite4.2:3b`）なら拒否し、片方がクラウド（`azure:gpt-5-mini`）なら受理する; `24gb` は `16384` を受理し `16385` を拒否する; `HITL_CONFIDENCE_THRESHOLD` の設定項目がない（削除済み。再導入されないことを検査する）; `CHAT_REQUEST_TIMEOUT` は 10〜240 秒で、`240` を受理し `241` を拒否する（呼び出し側の上限 270 秒より短くするため）; `ACCESS_GUARD` は `dev_headers` または未設定のみ受理する; `azure:`・`anthropic:`・`google:` のプロファイルは環境変数のみで受理され、ローカルの URL 検査の対象にならない; `HF_HUB_OFFLINE=1`・`DeprecationWarning` のエラー化・`--cov-branch`・`--cov-fail-under=80`（`app` 対象、`manual_tests` は `testpaths` 外）が `pyproject.toml` にあり、`conftest.py` が `ALLOW_MODEL_REQUESTS = False` を設定し、スキップが 1 件でもあれば `pytest` の終了コードを 1 にする; モデル ID の文字列が `settings.py` の許可リスト定義以外に現れない
   _Prove:_ 許可リスト外の拒否 → 検証関数を常に受理に変える; URL の `127.0.0.1` 限定 → ホスト検査を削除する; 16gb の 8193 拒否 → 上限を 16384 に変える; 16gb のローカル同一モデル要求 → その検査を削除する; 24gb の 16385 拒否 → 上限を 32768 に変える; 信頼度閾値の廃止 → 設定項目を戻す; `CHAT_REQUEST_TIMEOUT` の上限 → 600 に戻す; スキップ 0 の強制 → `pytest_sessionfinish` のフックを削除する（検証手順: 一時ファイルに `@pytest.mark.skip` のテストを置いて `pytest` を実行し、終了コード 1 になることを確認してから、フックを削除した版で 0 になることを確認し、両方の出力をこのタスクの Implementation Notes に記録する）; クラウドプロバイダの受理 → ローカル URL 検査をクラウドにも適用する
-- [ ] 2.2 エラー応答（`DomainError`・`ErrorResponse`・固定文言の 500）と全応答の `no-store` を実装する
+- [x] 2.2 エラー応答（`DomainError`・`ErrorResponse`・固定文言の 500）と全応答の `no-store` を実装する
   _Boundary:_ `services/api/app/errors.py`, `services/api/app/main.py`, `services/api/app/models/contracts.py`, `services/api/tests/test_api.py`, `packages/schemas/src/generated/`
   _Depends:_ 2.1
   _Requirements:_ 6.10
@@ -72,6 +72,7 @@ _Traces:_ REQ-005, REQ-009, REQ-011, DES-C1, DES-C9, DES-C11
 
 - ローカル URL の `127.0.0.1` 検査はアクティブなローカルプロバイダ（`ollama`/`mlx`）に対してのみ実行するため、クラウドプロファイル（`azure:`・`anthropic:`・`google:`）は環境変数のみで受理される。
 - スキップ 0 フック（`pytest_sessionfinish`）の検証出力（一時 `@pytest.mark.skip` テスト配置時）: フックあり → 終了コード 1（`65 passed, 1 skipped in 0.51s`, `Total coverage: 86.17%`）、フック削除時 → 終了コード 0（`65 passed, 1 skipped in 0.49s`, `Total coverage: 86.17%`）。
+- 2.2 Starlette の `ServerErrorMiddleware` はユーザー定義 HTTP ミドルウェアの外側で動くため、想定外例外の 500 応答にも `headers={"Cache-Control": "no-store"}` を直接付与し、200・404・422・500 のすべてで `no-store` を保証した。
 
 ## 3. Agent API：契約モデルと契約出力
 
@@ -107,7 +108,7 @@ _Depends:_ 3
 _Requirements:_ 6.1, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.9
 _Traces:_ REQ-006, REQ-007, DES-C5
 
-- [ ] 4.1 ハッシュ連鎖の純関数（正規化 JSON、先頭ゼロ、整合性検証）を実装する
+- [x] 4.1 ハッシュ連鎖の純関数（正規化 JSON、先頭ゼロ、整合性検証）を実装する
   _Boundary:_ `services/api/app/hitl/chain.py`, `services/api/tests/test_chain.py`
   _Depends:_ 3.1
   _Requirements:_ 7.2, 7.3, 7.5
@@ -124,7 +125,7 @@ _Traces:_ REQ-006, REQ-007, DES-C5
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 4.1 `AuditEntry` は 8 項目のみの不変 dataclass（`slots=True`）とし、`compute_entry_hash` と `verify` を `app/hitl/chain.py` の純関数として分離した。
 
 ## 5. Agent API：ジョブ状態と登録・照会
 
@@ -166,7 +167,7 @@ _Depends:_ 2, 3, 5
 _Requirements:_ 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.11, 4.12, 4.13, 6.5, 9.5
 _Traces:_ REQ-004, REQ-006, REQ-009, DES-C3, DES-C10
 
-- [ ] 6.1 (P) 合成規則の純関数 `build_proposal` と、分析結果の型 `LlmAssessment`・`AnalysisFailure` を実装する
+- [x] 6.1 (P) 合成規則の純関数 `build_proposal` と、分析結果の型 `LlmAssessment`・`AnalysisFailure` を実装する
   _Boundary:_ `services/api/app/agents/__init__.py`, `services/api/app/agents/document_analyzer.py`, `services/api/app/proposals/__init__.py`, `services/api/app/proposals/composition.py`, `services/api/app/rules/engine.py`, `services/api/tests/test_proposals.py`
   _Depends:_ 3.1, 2.1
   _Requirements:_ 4.1, 4.2, 4.4, 4.5, 4.6, 4.8, 4.10, 4.12, 4.13
@@ -190,7 +191,7 @@ _Traces:_ REQ-004, REQ-006, REQ-009, DES-C3, DES-C10
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 6.1 `build_proposal` は決定論チェックの結果を LLM 出力から独立して算出し、`block` または `AnalysisFailure` で必ず `manual_review`・`requires_hitl=True` に倒す。
 
 ## 7. Agent API：承認判断・承認待ち・台帳照会
 
@@ -246,7 +247,7 @@ _Traces:_ REQ-003, REQ-009, REQ-011, DES-C7, DES-C8, DES-C9
   _Traces:_ REQ-003, DES-C8
   _Done when:_ ページ寸法 595×842 のページで、左下原点の bbox `l=59.5, r=297.5, b=673.6, t=757.8` は、左上原点に揃えて `x0=0.1, x1=0.5, y0=0.1, y1=0.2`（誤差 1e-9 以内、`b=168.4` なら `y1=0.8`）になる; 左上原点の bbox はそのまま正規化される（XLSX の例: 寸法 7×10 のシートで `l=5, t=7, r=7, b=10` は `x0=5/7, y0=0.7, x1=1.0, y1=1.0`）; 範囲外の値（`l=-5` や `r=700`）は 0.0〜1.0 に丸められる; `doc_items[].prov[]` を複数持つチャンクは項目ごとに 1 つ以上の座標を返し、`page_number` は `prov.page_no`; 寸法がないページ、`bbox` を持たない項目、`prov` が空の項目は捨てられ、架空の座標を作らない（座標 0 件のチャンクは空リスト）; `snippet` はチャンク本文の先頭 500 文字（本文が 600 文字なら 500 文字）で、500 文字以下の本文はそのまま; 結果はすべて `page_number >= 1` かつ 0〜1 の範囲
   _Prove:_ 左下原点の変換 → 原点の変換を行わない; 正規化の除数 → 幅と高さを取り違える; 範囲の丸め → 丸めを外す; ページ番号 → `page_no` を 0 起点にする; 寸法なしの除外 → 寸法 0 のページを 1 で割る; bbox なしの除外 → 既定値 0 を入れる; 抜粋の 500 文字 → 切り詰めを外す
-- [ ] 8.4 文書パーサ（座標つきの戻り値、OCR の固定、トークナイザとトークン上限）を実装する
+- [x] 8.4 文書パーサ（座標つきの戻り値、OCR の固定、トークナイザとトークン上限）を実装する
   _Boundary:_ `services/doc/app/parsing.py`, `services/doc/app/config.py`, `services/doc/app/main.py`, `services/doc/tests/test_doc_service.py`, `services/doc/tests/test_docling_backend.py`, `services/doc/tests/test_config.py`
   _Depends:_ 8.1, 8.3
   _Requirements:_ 3.1, 3.2, 3.7, 3.10
@@ -265,6 +266,7 @@ _Traces:_ REQ-003, REQ-009, REQ-011, DES-C7, DES-C8, DES-C9
 - 8.1 スキップ 0 フック（`pytest_sessionfinish`）の検証出力（`pytest tests/test_tmp_skip_probe.py -q --no-cov`）: フックあり → 終了コード 1（`1 skipped in 0.00s`）、フック削除時 → 終了コード 0（`1 skipped in 0.00s`）。`DocSettings` に `embedding_spec` と `embedding_tokenizer_id` プロパティを追加し、8.4 の `HybridChunker` から参照できるようにした。
 - 8.2 `UnsupportedFileType`・`ContentTypeMismatch`・`UploadTooLarge` は `app/errors.py`（`DomainError` サブクラス）に定義し `app/uploads.py` から再公開した。`read_bounded` は `limit + 1` バイト予算で読み取りループを制御する。
 - 8.3 `_Done when:_` の左下原点サンプル（595×842、`b=673.6, t=757.8`）は Docling の `BoundingBox.to_top_left_origin(842.0)` に照らすと `y0=(842-757.8)/842=0.1`、`y1=(842-673.6)/842=0.2` になる（`y1=0.8` は `b=168.4` に対応）。`test_grounding.py` で両方を検証している。
+- 8.4 `DoclingDocumentParser` を `DocumentConverter.convert` + `HybridChunker.chunk` + `evidence_from_chunk` に統一し、`ParsedDocument`/`ParsedChunk` で正規化座標を返すようにした。`CHUNK_STRATEGY` は `hybrid` に固定。
 
 ## 9. 契約（Zod・生成物）と共有設定
 
@@ -273,7 +275,7 @@ _Depends:_ 3, 7
 _Requirements:_ 8.1, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 9.6, 9.7
 _Traces:_ REQ-008, REQ-009, DES-C6, DES-C12, DES-C14
 
-- [ ] 9.1 (P) ワークフロー契約（Zod）を改訂する（イベント名定数、金額つきの要求イベント、トークンなしの判断イベント、snake_case の進捗イベント、列挙）
+- [x] 9.1 (P) ワークフロー契約（Zod）を改訂する（イベント名定数、金額つきの要求イベント、トークンなしの判断イベント、snake_case の進捗イベント、列挙）
   _Boundary:_ `packages/schemas/src/workflows.ts`, `packages/schemas/tests/workflows.spec.ts`, `packages/schemas/tests/contract-drift.spec.ts`
   _Depends:_ 3.1
   _Requirements:_ 8.7, 8.8, 8.9
@@ -287,7 +289,7 @@ _Traces:_ REQ-008, REQ-009, DES-C6, DES-C12, DES-C14
   _Traces:_ REQ-008, DES-C6, DES-C12
   _Done when:_ `bash scripts/sync-contracts.sh` が終了コード 0 で、`api-service.openapi.snapshot.json`・`api-service.sse-events.schema.json`・`api-service.ts` が `packages/schemas/src/generated/` に生成され、`.gitkeep` が削除されている; 2 回続けて実行しても `git diff --exit-code packages/schemas/src/generated` が終了コード 0（バイト一致）; スナップショットが無いと契約ずれテストが失敗する（成功扱いで抜けない）; `openapi` が `3.1.` で始まり、主要パス `/api/v1/proposals/analyze` と `/api/v1/approvals/decide` に加え `/api/v1/jobs`、`/api/v1/approvals/pending`、`/api/v1/jobs/{job_id}/ledger`、`/api/v1/jobs/{job_id}/commit` が含まれる; OpenAPI 内の金額項目（`subtotal_amount`・`tax_amount`・`total_amount`）がすべて `type: string` で、生成型でも `string`（`number` を含まない）; SSE の JSON Schema の `type` 値の集合と、Zod の `JobProgressEventSchema` の `type` 値の集合がともに `{step_started, approval_required, completed, failed}`、各イベントのキー集合が一致する; `packages/schemas/package.json` の `typescript` が `6.0.3` 固定で、ルートは `^7.0.0`、`packages/schemas` 以外に TypeScript 6 系がない; `api-service.ts` の先頭に手編集禁止のコメントがある（JSON の 2 ファイルにはコメントを書けないため対象外）
   _Prove:_ 決定性 → 生成コマンドに現在時刻を埋め込む; 不在で失敗 → スナップショット不在時に `return` で抜ける; 主要パスの存在 (from 3.2) → 主要パスの存在検査を外す; OpenAPI 3.1 → `openapi` の検査を外す; 金額の文字列型 → 生成物の金額を `number` にする; SSE 同型 → Zod 側の `failed` を外す; キー集合 → Zod 側のキーを 1 つ変える; TS 6.0.3 固定 → `^6.0.3` に変える
-- [ ] 9.3 (P) モデル許可リストの同期検査と Web・Worker 共通の実行時環境検証を実装する
+- [x] 9.3 (P) モデル許可リストの同期検査と Web・Worker 共通の実行時環境検証を実装する
   _Boundary:_ `scripts/check-allowlist-sync.py`, `scripts/tests/test_check_allowlist_sync.py`, `packages/config/src/runtime-env.ts`, `packages/config/tests/runtime-env.spec.ts`
   _Depends:_ 1.2, 2.1, 8.1
   _Requirements:_ 9.6, 9.7
@@ -297,7 +299,8 @@ _Traces:_ REQ-008, REQ-009, DES-C6, DES-C12, DES-C14
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 9.1 `JobApprovalDecidedEventSchema` から `approvalToken` を外し、`JobProgressEventSchema` を snake_case の 4 イベントに揃えた。
+- 9.3 `scripts/check-allowlist-sync.py` は TS 配列と Python `frozenset`（AST 解析で定数参照を解決）を比較し、モデル名と所属ファイルを報告する。
 
 ## 10. service-clients（HTTP・Blob）
 

@@ -194,3 +194,32 @@
 - `uploads.py`: `zipfile` の `NotImplementedError` を 415 に対応させた
 - PROVE（殺傷・復元）: 構築直前の照合の削除、`TID251` の `Agent` の削除、Biome の `@ai-sdk/*` の削除、`registry.ts` の許可の削除、追加引数の拒否の削除、0 件検査の削除、`NotImplementedError` の削除のそれぞれでテストが失敗した
 - ゲート（クラウドで `mise run ci` の各工程を個別に実行）: Python 117 / 90.34%、127、`scripts/tests` 196 passed、TS 2 + 3、型検査・リント合格、生成物の差分なし
+
+
+### [2026-12-31 14:08] Wave 3（2.2・4.1・6.1・8.4・9.1・9.3）実装・統合
+
+- 方法: サンドボックスの `.git/refs/heads/` 制約によりワークツリー作成が拒否されたため、`/sdd-fleet` Step 3 の規定に従い逐次 `/sdd-impl` へフォールバックして全 6 タスクを実装した
+- タスク別テスト・PROVE 証跡:
+  - **Task 2.2**（`services/api/tests/test_api.py` +5 新規テスト, `app/errors.py` 100%, `contracts.py` 100%）:
+    - PROVE 5/5 殺傷・復元確認: `DomainError` ハンドラ削除、検証 `issues` 空化、入力値 `input` 漏洩、500 例外文字列返却、`no-store` ミドルウェア削除
+  - **Task 4.1**（`services/api/tests/test_chain.py` 7 新規テスト, `app/hitl/chain.py` 100%）:
+    - PROVE 8/8 殺傷・復元確認: `sort_keys=False`、`prev_hash` 除外、空白区切り、コメント項目追加、末尾不一致返却、`prev_hash` 連鎖検査削除、先頭ゼロ検査削除、空台帳例外
+  - **Task 6.1**（`services/api/tests/test_proposals.py` 9 新規テスト, `app/agents/document_analyzer.py`・`app/proposals/composition.py`・`app/rules/engine.py` 100%）:
+    - PROVE 10/10 殺傷・復元確認: `float` 比較、`block`→`warning`、閾値 `>`、`block` 分類上書き削除、信頼度 1.0 で `requires_hitl=False`、失敗信頼度 0.9、`LLM_ANALYSIS_FAILED` 削除、予算超過チェック名誤り、180 文字切り詰め削除、信頼度 1.0 による `AMOUNT_TOTAL_MATCH` 上書き
+  - **Task 8.4**（`services/doc/tests/test_docling_backend.py` 5 新規テスト + `test_config.py` +1, `app/parsing.py` 90%, `app/config.py` 100%）:
+    - PROVE 7/7 殺傷・復元確認: 空 `evidence`、空 `page_sizes`、`InputFormat.HTML` 追加、`OcrAutoOptions` 使用、固定トークナイザ ID、`max_tokens` 上書き、`hierarchical` 許可
+  - **Task 9.1**（`packages/schemas/tests/workflows.spec.ts` 6 新規テスト + `contract-drift.spec.ts` 更新）:
+    - PROVE 8/8 殺傷・復元確認: 金額 `z.number()`、`totalAmount` 削除、SHA-256 正規表現削除、`approvalToken` 復元、`jobId` キャメルケース、`failed` イベント削除、列挙値欠損、`import "inngest"` 追加
+  - **Task 9.3**（`scripts/tests/test_check_allowlist_sync.py` 4 新規テスト, `packages/config/tests/runtime-env.spec.ts` 4 新規テスト）:
+    - PROVE 6/6 殺傷・復元確認: チャット比較スキップ、Embedding 比較スキップ、差分出力空化、`APP_ENV` の `z.string()` 化、URL の `z.string()` 化、必須環境変数の空文字既定値
+- 統合ゲート: `mise run ci` 終了コード 0（TS `schemas` 9 passed + `config` 6 passed、Python `services/api` 138 passed / 92.86%、`services/doc` 133 passed / 96%、`scripts/tests` 200 passed、Biome・TS7・Ruff・Pyright strict・`guard:policy` すべて合格）、`contracts:gen` 再生成差分なし、`spec-refs.sh --base main` 0 件
+
+### [2026-12-31 14:21] Wave 3 出荷判定: GO
+
+- ゲート再確認: `mise run ci` 終了コード 0（TS `schemas` 9 + `config` 6、`services/api` 138 passed / 92.86%、`services/doc` 133 passed / 96%、`scripts/tests` 200 passed、Biome・TS7・Ruff・Pyright strict・`guard:policy` 全合格）、`spec-refs.sh --base main` 0 件、`check-allowlist-sync.py` 合格
+- Codex クロスファミリーレビュー（`.sdd/reviews/agentic-doc-starter-foundation-ship-w3-codex.md`）: `APPROVE_WITH_NOTES`（CRITICAL 0、HIGH 0、MEDIUM 2、LOW 3）
+- 後続対応（フォローアップ）:
+  - `scripts/check-allowlist-sync.py`: ブロックコメント `/* ... */` の除去と `sys.stdout.write`/`sys.stderr.write` への置換（`T201` 解消）
+  - `packages/config/src/runtime-env.ts`: `APP_ENV` の必須化と `INNGEST_DEV` の値制約
+  - `services/api/app/errors.py`: 予期しない例外ログから例外本文を除外
+  - `services/api/app/hitl/chain.py`: `recorded_at` の UTC 正規化と naive datetime の拒否

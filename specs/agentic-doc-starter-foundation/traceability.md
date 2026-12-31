@@ -9,13 +9,13 @@ with an empty Task column, is a coverage gap. `DES-C#` = plan component C#.
 |-------------|--------|------|------|--------|
 | REQ-001 | DES-C2, DES-C4, DES-C11, DES-C13, DES-C15, DES-C16 | T-5.1, T-5.2, T-5.3, T-7.2, T-10.2, T-12.1, T-12.2, T-12.3, T-12.4, T-12.5, T-12.6 |  |  |
 | REQ-002 | DES-C2, DES-C3, DES-C5, DES-C8, DES-C13, DES-C16 | T-5.1, T-5.2, T-5.3, T-10.1, T-11.1, T-11.2, T-11.3, T-11.4 |  |  |
-| REQ-003 | DES-C7, DES-C8, DES-C9, DES-C11 | T-8.1, T-8.2, T-8.3, T-8.4, T-8.5 | T-8.1: `services/doc/tests/test_config.py`; T-8.2: `services/doc/tests/test_uploads.py`; T-8.3: `services/doc/tests/test_grounding.py` | T-8.1: eeaa04c; T-8.2: d4b3337; T-8.3: 55bc02f |
-| REQ-004 | DES-C2, DES-C3, DES-C6, DES-C9, DES-C10 | T-2.1, T-3.1, T-5.2, T-5.3, T-6.1, T-6.2, T-6.3 | T-2.1: `services/api/tests/test_settings.py`; T-3.1: `services/api/tests/test_contracts_export.py` | T-2.1: aac1b8f; T-3.1: 9ab3662 |
+| REQ-003 | DES-C7, DES-C8, DES-C9, DES-C11 | T-8.1, T-8.2, T-8.3, T-8.4, T-8.5 | T-8.1: `services/doc/tests/test_config.py`; T-8.2: `services/doc/tests/test_uploads.py`; T-8.3: `services/doc/tests/test_grounding.py`; T-8.4: `services/doc/tests/test_docling_backend.py`, `services/doc/tests/test_doc_service.py`, `services/doc/tests/test_config.py` | T-8.1: eeaa04c; T-8.2: d4b3337; T-8.3: 55bc02f; T-8.4: aa344aa |
+| REQ-004 | DES-C2, DES-C3, DES-C6, DES-C9, DES-C10 | T-2.1, T-3.1, T-5.2, T-5.3, T-6.1, T-6.2, T-6.3 | T-2.1: `services/api/tests/test_settings.py`; T-3.1: `services/api/tests/test_contracts_export.py`; T-6.1: `services/api/tests/test_proposals.py` | T-2.1: aac1b8f; T-3.1: 9ab3662; T-6.1: b003305 |
 | REQ-005 | DES-C1, DES-C4, DES-C13, DES-C15, DES-C16 | T-2.3, T-3.1, T-7.1, T-7.2, T-10.1, T-10.2, T-11.2, T-12.1, T-12.3 | T-3.1: `services/api/tests/test_contracts_export.py` | T-3.1: 9ab3662 |
-| REQ-006 | DES-C3, DES-C4, DES-C5, DES-C11 | T-2.2, T-4.2, T-6.3, T-7.1, T-7.2 |  |  |
-| REQ-007 | DES-C5, DES-C21 | T-4.1, T-4.2, T-7.2, T-16.2 |  |  |
-| REQ-008 | DES-C6, DES-C12, DES-C13, DES-C19 | T-3.1, T-3.2, T-9.1, T-9.2, T-10.2, T-14.4 | T-3.1: `services/api/tests/test_contracts_export.py` | T-3.1: 9ab3662 |
-| REQ-009 | DES-C3, DES-C9, DES-C10, DES-C14, DES-C20 | T-2.1, T-6.2, T-8.1, T-9.3, T-14.3, T-14.4 | T-2.1: `services/api/tests/test_settings.py`; T-8.1: `services/doc/tests/test_config.py` | T-2.1: aac1b8f; T-8.1: eeaa04c |
+| REQ-006 | DES-C3, DES-C4, DES-C5, DES-C11 | T-2.2, T-4.2, T-6.3, T-7.1, T-7.2 | T-2.2: `services/api/tests/test_api.py` | T-2.2: 541564b |
+| REQ-007 | DES-C5, DES-C21 | T-4.1, T-4.2, T-7.2, T-16.2 | T-4.1: `services/api/tests/test_chain.py` | T-4.1: 0217bce |
+| REQ-008 | DES-C6, DES-C12, DES-C13, DES-C19 | T-3.1, T-3.2, T-9.1, T-9.2, T-10.2, T-14.4 | T-3.1: `services/api/tests/test_contracts_export.py`; T-9.1: `packages/schemas/tests/workflows.spec.ts`, `packages/schemas/tests/contract-drift.spec.ts` | T-3.1: 9ab3662; T-9.1: 39ab500 |
+| REQ-009 | DES-C3, DES-C9, DES-C10, DES-C14, DES-C20 | T-2.1, T-6.2, T-8.1, T-9.3, T-14.3, T-14.4 | T-2.1: `services/api/tests/test_settings.py`; T-8.1: `services/doc/tests/test_config.py`; T-9.3: `scripts/tests/test_check_allowlist_sync.py`, `packages/config/tests/runtime-env.spec.ts` | T-2.1: aac1b8f; T-8.1: eeaa04c; T-9.3: 2dff8db |
 | REQ-010 | DES-C14, DES-C19 | T-14.1, T-14.2, T-14.4 | T-14.1: `scripts/tests/test_forbid_model_ids.py`, `scripts/tests/test_model_entry_points.py`, `services/api/tests/test_settings.py`; T-14.2: `scripts/tests/test_check_origin_policy.py` | T-14.1: 346b37a, 3417bee; T-14.2: fd2c34c, 481050b |
 | REQ-011 | DES-C9, DES-C19, DES-C20 | T-2.1, T-8.1, T-14.3 | T-2.1: `services/api/tests/test_settings.py`; T-8.1: `services/doc/tests/test_config.py` | T-2.1: aac1b8f; T-8.1: eeaa04c |
 | REQ-012 | DES-C19, DES-C21 | T-2.1, T-8.1, T-8.5, T-14.4, T-14.5, T-14.6, T-16.4, T-17.1 | T-2.1: `services/api/tests/test_settings.py`; T-8.1: `services/doc/tests/test_config.py` | T-2.1: aac1b8f; T-8.1: eeaa04c |
