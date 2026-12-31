@@ -78,13 +78,18 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Scan docker-compose images
+        # Findings in one scan must not skip the remaining scans or the SBOM.
+        if: ${{ !cancelled() }}
         run: |
           set -eu
+          status=0
           for img in pgvector/pgvector:pg18 valkey/valkey:9.2-alpine mcr.microsoft.com/azure-storage/azurite:3.38.0 inngest/inngest:v1.60.0; do
             echo "### Trivy image scan: $img" >> "$GITHUB_STEP_SUMMARY"
-            docker run --rm aquasec/trivy:0.60.0 image --severity HIGH,CRITICAL --exit-code 1 "$img" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker run --rm aquasec/trivy:0.60.0 image --severity HIGH,CRITICAL --exit-code 1 "$img" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
           done
+          exit "$status"
       - name: Generate CycloneDX SBOM
+        if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "fs"
@@ -92,6 +97,7 @@ jobs:
           format: "cyclonedx"
           output: "sbom.cdx.json"
       - name: Upload CycloneDX SBOM artifact
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sbom-cyclonedx

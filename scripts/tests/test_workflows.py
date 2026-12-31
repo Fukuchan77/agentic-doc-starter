@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -114,6 +116,40 @@ def test_codeql_and_dependency_review_settings() -> None:
     assert "deny-licenses:" in dep_review_text
 
 
+@pytest.mark.parametrize(("failing_image", "exit_code"), [("pgvector", 1), ("", 0)])
+def test_image_scan_covers_every_image_before_failing(
+    tmp_path: Path, failing_image: str, exit_code: int
+) -> None:
+    sec = _load_yaml(WORKFLOWS_DIR / "security-daily.yml")
+    steps = sec["jobs"]["trivy-fs-and-images"]["steps"]
+    script = next(s["run"] for s in steps if s.get("name") == "Scan docker-compose images")
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/bash\n"
+        'image="${@: -1}"\n'
+        'echo "$image" >> "$SCANNED"\n'
+        'if [ -n "$FAILING" ] && [[ "$image" == "$FAILING"* ]]; then exit 1; fi\n',
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    scanned = tmp_path / "scanned.txt"
+    # GitHub runs `shell: bash` steps with these flags.
+    result = subprocess.run(  # noqa: S603 - runs the script from this repository's workflow
+        ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "SCANNED": str(scanned),
+            "FAILING": failing_image,
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        },
+        check=False,
+    )
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    images = {service["image"] for service in compose["services"].values()}
+    assert set(scanned.read_text(encoding="utf-8").split()) == images
+    assert result.returncode == exit_code
+
+
 def test_security_daily_and_prerelease_workflows() -> None:
     sec_text = (WORKFLOWS_DIR / "security-daily.yml").read_text(encoding="utf-8")
     sec = _load_yaml(WORKFLOWS_DIR / "security-daily.yml")
@@ -164,6 +200,11 @@ def test_security_daily_and_prerelease_workflows() -> None:
     compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     for service in compose["services"].values():
         assert service["image"] in runs, service["image"]
+
+    # A finding in one scan must not skip the other scans or the SBOM.
+    scan_steps = sec["jobs"]["trivy-fs-and-images"]["steps"]
+    for step in scan_steps[scan_steps.index(fs_scan) + 1 :]:
+        assert step.get("if") == "${{ !cancelled() }}", step["name"]
 
     pre = _load_yaml(WORKFLOWS_DIR / "prerelease-lane.yml")
     pre_on = pre.get("on") or pre.get(True)
