@@ -79,6 +79,9 @@ class DevHeaderAccessGuard:
         """Parse and validate X-Dev-Tenant-Id, X-Dev-Actor-Id, and X-Dev-Roles."""
         normalized = _normalize_headers(headers)
         tenant_id = _require_valid_identifier(normalized, "x-dev-tenant-id")
+        # The tenant becomes a blob path segment, so dot segments are refused here as well.
+        if tenant_id == "." or ".." in tenant_id:
+            raise AuthenticationError
         actor_id = _require_valid_identifier(normalized, "x-dev-actor-id")
         roles = _parse_roles(normalized)
         return RequestContext(tenant_id=tenant_id, actor_id=actor_id, roles=roles)

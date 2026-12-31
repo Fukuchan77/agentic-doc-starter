@@ -59,6 +59,7 @@ ignore = ["E501", "D105", "D107"]
 "pydantic_ai.Agent".msg = "Build agents through app.llm.factory, which enforces the model allowlist."
 "pydantic_ai.agent".msg = "Build agents through app.llm.factory, which enforces the model allowlist."
 "pydantic_ai.direct".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.exceptions".msg = "Use app.llm.factory.INVALID_OUTPUT_ERRORS; only the factory imports the model SDK."
 "pydantic_ai.embeddings".msg = "Build models through app.llm.factory, which enforces the model allowlist."
 "pydantic_ai.models".msg = "Build models through app.llm.factory, which enforces the model allowlist."
 "pydantic_ai.providers".msg = "Build models through app.llm.factory, which enforces the model allowlist."

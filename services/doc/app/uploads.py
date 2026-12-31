@@ -31,6 +31,8 @@ _PDF_MAGIC = b"%PDF-"
 _CONTENT_TYPES_ENTRY = "[Content_Types].xml"
 MAX_FILENAME_LENGTH = 255
 DEFAULT_FILENAME = "upload.bin"
+# Room for the multipart boundaries and part headers around a file of the maximum size.
+MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
 
 class AsyncReadable(Protocol):

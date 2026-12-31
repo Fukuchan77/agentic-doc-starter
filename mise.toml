@@ -10,6 +10,8 @@ _.file = ".env"
 OLLAMA_NO_CLOUD = "1"
 OLLAMA_HOST = "127.0.0.1:11434"
 UV_MALWARE_CHECK = "1"
+# Keeps Pydantic AI (including its CLI) from asking info.pydantic.dev for new releases.
+PYDANTIC_AI_NO_VERSION_CHECK = "1"
 
 [tasks."check:prereqs"]
 description = "Verify host tools that uv and pnpm cannot install (Tesseract and its languages)"

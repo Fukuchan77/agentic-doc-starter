@@ -383,3 +383,33 @@ def test_get_access_guard_dependency_returns_app_state_guard() -> None:
     res = client.get("/_test/guard-type")
     assert res.status_code == 200
     assert res.json() == {"type": "DevHeaderAccessGuard"}
+
+
+@pytest.mark.parametrize("tenant_id", [".", "..", "a..b"])
+def test_dev_header_guard_rejects_dot_segments_in_tenant_id(tenant_id: str) -> None:
+    headers = {"x-dev-tenant-id": tenant_id, "x-dev-actor-id": "u1", "x-dev-roles": "approver"}
+    with pytest.raises(AuthenticationError):
+        DevHeaderAccessGuard().authenticate(headers)
+
+
+def test_malformed_json_without_credentials_is_401_not_422() -> None:
+    settings = Settings(app_env="local", access_guard="dev_headers")
+    client = TestClient(create_app(AppOverrides(settings=settings)))
+    json_headers = {"content-type": "application/json"}
+
+    anonymous = client.post("/api/v1/approvals/decide", content="{", headers=json_headers)
+    assert anonymous.status_code == 401
+    assert anonymous.json()["code"] == "UNAUTHENTICATED"
+    assert anonymous.headers["cache-control"] == "no-store"
+
+    authenticated = client.post(
+        "/api/v1/approvals/decide",
+        content="{",
+        headers={
+            **json_headers,
+            "x-dev-tenant-id": "t1",
+            "x-dev-actor-id": "u1",
+            "x-dev-roles": "approver",
+        },
+    )
+    assert authenticated.status_code == 422

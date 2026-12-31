@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING
 
 from fastapi.testclient import TestClient
 
+from app.config import DocSettings
 from app.main import DocAppOverrides, create_app
-from app.parsing import DocumentParsingError, ParsedDocument
+from app.parsing import DocumentParser, DocumentParsingError, ParsedDocument
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -70,16 +71,44 @@ def test_parse_error_returns_422_fixed_message_without_leaking_paths_or_tracebac
     assert "private/doc.pdf" not in log_text
 
 
-def test_unexpected_exception_returns_500_fixed_message_and_no_store(
+def test_arbitrary_parser_exception_returns_422_without_leaking_its_message(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     application = create_app(DocAppOverrides(parser=_UnexpectedCrashParser()))
     client = TestClient(application, raise_server_exceptions=False)
 
-    with caplog.at_level(logging.ERROR):
+    with caplog.at_level(logging.WARNING):
         response = client.post(
             "/api/v1/parse",
             files={"file": ("crash.pdf", b"%PDF-1.7 crash", "application/pdf")},
+        )
+
+    assert response.status_code == 422
+    assert response.headers.get("cache-control") == "no-store"
+    assert response.json() == {
+        "code": "DOCUMENT_PARSE_FAILED",
+        "message": "Document parsing failed.",
+    }
+    assert "RuntimeError" in caplog.text
+    for forbidden in ("/Users", "unexpected crash"):
+        assert forbidden not in response.text
+        assert forbidden not in caplog.text
+
+
+def test_parser_construction_failure_stays_500_without_leaking_its_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def _broken_factory(_settings: DocSettings) -> DocumentParser:
+        msg = "tokenizer missing at /Users/bob/secret"
+        raise OSError(msg)
+
+    application = create_app(DocAppOverrides(parser_factory=_broken_factory))
+    client = TestClient(application, raise_server_exceptions=False)
+
+    with caplog.at_level(logging.ERROR):
+        response = client.post(
+            "/api/v1/parse",
+            files={"file": ("ok.pdf", b"%PDF-1.7 ok", "application/pdf")},
         )
 
     assert response.status_code == 500
@@ -88,14 +117,26 @@ def test_unexpected_exception_returns_500_fixed_message_and_no_store(
         "code": "INTERNAL_ERROR",
         "message": "Internal server error.",
     }
-    for forbidden in (
-        "/tmp",  # noqa: S108 - asserting temp paths never leak
-        "/Users",
-        "Traceback",
-        "unexpected crash",
-    ):
+    for forbidden in ("/Users", "tokenizer missing"):
         assert forbidden not in response.text
         assert forbidden not in caplog.text
+
+
+def test_declared_oversized_body_is_rejected_before_it_is_read() -> None:
+    settings = DocSettings(doc_max_upload_bytes=1024)
+    application = create_app(DocAppOverrides(settings=settings, parser=_UnexpectedCrashParser()))
+    client = TestClient(application)
+
+    # The body is not valid multipart: reading it would fail differently from a 413.
+    response = client.post(
+        "/api/v1/parse",
+        content=b"x" * (1024 + 64 * 1024 + 1),
+        headers={"content-type": "multipart/form-data; boundary=b"},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["code"] == "FILE_TOO_LARGE"
+    assert response.headers.get("cache-control") == "no-store"
 
 
 def test_validation_error_returns_422_without_raw_input_and_with_no_store() -> None:
