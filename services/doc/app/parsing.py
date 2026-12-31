@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
-from docling.datamodel.base_models import InputFormat
+from docling.datamodel.base_models import ConversionStatus, InputFormat
 from docling.datamodel.pipeline_options import (
     OcrMacOptions,
     OcrOptions,
@@ -13,7 +13,6 @@ from docling.datamodel.pipeline_options import (
     TesseractCliOcrOptions,
 )
 from docling.document_converter import DocumentConverter, PdfFormatOption
-from docling.exceptions import ConversionError
 from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
 from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
 from pydantic import BaseModel, ConfigDict, Field
@@ -119,6 +118,16 @@ class DoclingDocumentParser:
         """Parse and chunk a document while extracting normalized evidence bounding boxes."""
         try:
             conversion = self._converter.convert(path)
+        except Exception as exc:  # Docling backends may raise arbitrary errors
+            msg = f"Docling parsing failed ({type(exc).__name__})."
+            raise DocumentParsingError(msg) from exc
+        # Docling returns PARTIAL_SUCCESS without raising when some pages failed. An approver
+        # could not tell that pages are missing, so treat it as a failure.
+        if conversion.status is not ConversionStatus.SUCCESS:
+            msg = f"Docling did not convert the whole document ({conversion.status.name})."
+            raise DocumentParsingError(msg)
+
+        try:
             document = conversion.document
             page_sizes = {
                 page_no: PageSize(width=page.size.width, height=page.size.height)
@@ -136,9 +145,6 @@ class DoclingDocumentParser:
                     )
                 )
             return ParsedDocument(chunks=chunks)
-        except ConversionError as exc:
-            msg = f"Docling parsing failed: {exc}"
-            raise DocumentParsingError(msg) from exc
-        except Exception as exc:  # Docling backends may raise arbitrary errors
-            msg = f"Docling parsing failed ({type(exc).__name__})."
+        except Exception as exc:  # the chunker and tokenizer may raise arbitrary errors
+            msg = f"Chunking failed ({type(exc).__name__})."
             raise DocumentParsingError(msg) from exc
