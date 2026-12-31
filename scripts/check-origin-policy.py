@@ -80,6 +80,20 @@ def validate_exclusions(excluded_paths: Mapping[str, str]) -> list[str]:
     return violations
 
 
+def check_scan_targets(root: Path) -> list[str]:
+    """Fail when a scan target is gone, so a rename cannot silently disable a check."""
+    violations = [
+        f"{rel_str}: expected file is missing; update MODEL_CONFIG_REL_PATHS if it moved"
+        for rel_str in MODEL_CONFIG_REL_PATHS
+        if not (root / rel_str).is_file()
+    ]
+    if not any(root.glob("services/*/uv.lock")):
+        violations.append("services/*/uv.lock: no lockfile found to check")
+    if not any(root.glob("services/doc/app/**/*.py")):
+        violations.append("services/doc/app: no Python file found to check")
+    return violations
+
+
 def check_model_configs(root: Path) -> list[str]:
     """Scan model allowlists, env templates, and runtime configs for prohibited tokens."""
     violations: list[str] = []
@@ -165,6 +179,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     root = args.root.resolve()
     violations = [
         *validate_exclusions(EXCLUDED_PATHS),
+        *check_scan_targets(root),
         *check_model_configs(root),
         *check_lockfiles(root),
         *check_docling_ocr_pinning(root),
