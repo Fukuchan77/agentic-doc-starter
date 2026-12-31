@@ -842,3 +842,5 @@
 | Azurite の利用状況送信（`--disableTelemetry`） | `test_local_runtime.py::test_azurite_telemetry_is_disabled` |
 | 同じジョブの 2 本目の実行が承認待ちジョブを `failed` にする | `workflow.spec.ts > a second run for the same job` |
 | 状態画面が、存在しないジョブや未認証でも「待機中」のまま | `components.spec.tsx > job status polling errors`、`jobs-route.spec.ts`（UUID でない ID は 404） |
+
+PR #10 の CI で、固定した Actions のコミット（`jdx/mise-action` など）が存在せず、全ジョブが起動前に失敗した。姉妹リポジトリで実行実績のあるコミットに差し替えた。`test_workflows.py` は 40 桁の形式だけを調べるので、存在は CI でしか分からない。`aquasecurity/trivy-action` の固定は姉妹リポジトリに例がなく、`security-daily.yml` が `main` で動くまで未確認。
