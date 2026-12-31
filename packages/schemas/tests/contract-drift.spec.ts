@@ -10,12 +10,16 @@ describe("schema & contract discipline", () => {
   });
 
   it("validates engine-independent workflow events", () => {
+    const jobId = "11111111-1111-4111-8111-111111111111";
     const parsed = JobRequestedEventSchema.safeParse({
-      jobId: "11111111-1111-4111-8111-111111111111",
+      jobId,
       tenantId: "tenant-local",
       requesterId: "operator-1",
-      documentBlobUri: "azurite://documents/sample.pdf",
+      documentBlobUri: `blob://documents/tenant-local/${jobId}/document.pdf`,
       documentSha256: "a".repeat(64),
+      subtotalAmount: "100000",
+      taxAmount: "10000",
+      totalAmount: "110000",
     });
     expect(parsed.success).toBe(true);
   });
