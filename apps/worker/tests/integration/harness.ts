@@ -58,7 +58,12 @@ function cleanServiceEnv(): NodeJS.ProcessEnv {
   };
 }
 
-function spawnIntegrationServer(serviceDir: string): Promise<{ proc: ChildProcess; url: string }> {
+interface SpawnedServer {
+  readonly proc: ChildProcess;
+  readonly url: string;
+}
+
+function spawnIntegrationServer(serviceDir: string): Promise<SpawnedServer> {
   return new Promise((resolve, reject) => {
     const proc = spawn(
       "uv",
@@ -140,11 +145,19 @@ function stopProcess(proc: ChildProcess): Promise<void> {
   });
 }
 
-export async function startServices(): Promise<StartedServices> {
-  const [api, doc] = await Promise.all([
-    spawnIntegrationServer("services/api"),
-    spawnIntegrationServer("services/doc"),
-  ]);
+export async function startServices(
+  spawnServer: (serviceDir: string) => Promise<SpawnedServer> = spawnIntegrationServer,
+): Promise<StartedServices> {
+  const starting = [spawnServer("services/api"), spawnServer("services/doc")] as const;
+  const [api, doc] = await Promise.all(starting).catch(async (error: unknown) => {
+    // Do not leave the service that did start running.
+    for (const result of await Promise.allSettled(starting)) {
+      if (result.status === "fulfilled") {
+        await stopProcess(result.value.proc);
+      }
+    }
+    throw error;
+  });
 
   return {
     agentApiUrl: api.url,

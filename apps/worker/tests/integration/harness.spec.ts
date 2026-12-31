@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { networkInterfaces } from "node:os";
 import { createDocServiceClient } from "@starter/service-clients/doc-service";
 import { describe, expect, it } from "vitest";
@@ -50,6 +52,25 @@ describe("integration harness", () => {
     expect((await wrapped("http://127.0.0.1:8000/api/v1/proposals/analyze")).status).toBe(503);
     expect((await wrapped("http://127.0.0.1:8000/api/v1/proposals/analyze")).status).toBe(200);
     expect(realCalls).toBe(1);
+  });
+
+  it("stops the service that started when the other one fails to start", async () => {
+    const proc = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+    const exited = once(proc, "exit");
+    try {
+      await expect(
+        startServices(async (serviceDir) => {
+          if (serviceDir === "services/doc") {
+            throw new Error("doc failed to start");
+          }
+          return { proc, url: "http://127.0.0.1:1" };
+        }),
+      ).rejects.toThrow("doc failed to start");
+      expect(proc.signalCode).toBe("SIGTERM");
+    } finally {
+      proc.kill("SIGKILL");
+      await exited;
+    }
   });
 
   it("starts both services on loopback and stops them cleanly", async () => {
