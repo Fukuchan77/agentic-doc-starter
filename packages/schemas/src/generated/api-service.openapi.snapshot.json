@@ -24,12 +24,12 @@
             "type": "string"
           },
           "subtotal_amount": {
-            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
             "title": "Subtotal Amount",
             "type": "string"
           },
           "tax_amount": {
-            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
             "title": "Tax Amount",
             "type": "string"
           },
@@ -39,7 +39,7 @@
             "type": "string"
           },
           "total_amount": {
-            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
             "title": "Total Amount",
             "type": "string"
           }
@@ -201,7 +201,7 @@
             "type": "boolean"
           },
           "subtotal_amount": {
-            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
             "title": "Subtotal Amount",
             "type": "string"
           },
@@ -211,12 +211,12 @@
             "type": "string"
           },
           "tax_amount": {
-            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
             "title": "Tax Amount",
             "type": "string"
           },
           "total_amount": {
-            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
             "title": "Total Amount",
             "type": "string"
           }

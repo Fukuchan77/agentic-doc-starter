@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, Request, Response, status
 
 from app.config.settings import Settings, get_settings
-from app.errors import register_error_handlers
+from app.errors import DomainError, register_error_handlers, unexpected_error_response
 from app.hitl.ledger import InMemoryAuditLedger, SeparationOfDutiesError, TokenReplayError
 from app.models.contracts import (
     AnalyzeDocumentRequest,
@@ -17,6 +17,7 @@ from app.models.contracts import (
     DocumentProposal,
     ErrorResponse,
 )
+from app.models.jobs import ErrorCode
 from app.rules.engine import evaluate_document_rules
 
 _ledger = InMemoryAuditLedger()
@@ -40,11 +41,16 @@ def create_app() -> FastAPI:
     )
 
     @application.middleware("http")
-    async def add_no_store_header(
+    async def add_no_store_and_catch_unexpected(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        response = await call_next(request)
+        # Caught here, not in an exception handler: Starlette re-raises after calling a
+        # handler for Exception, and the server would then log the message we withhold.
+        try:
+            response = await call_next(request)
+        except Exception as exc:  # noqa: BLE001 - last-resort boundary
+            response = unexpected_error_response(exc)
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -124,14 +130,16 @@ def create_app() -> FastAPI:
                 approval_token=payload.approval_token,
             )
         except SeparationOfDutiesError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=str(exc),
+            raise DomainError(
+                code=ErrorCode.SEPARATION_OF_DUTIES_VIOLATION,
+                status=status.HTTP_403_FORBIDDEN,
+                message="Requester cannot approve their own job.",
             ) from exc
         except TokenReplayError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=str(exc),
+            raise DomainError(
+                code=ErrorCode.APPROVAL_TOKEN_REPLAYED,
+                status=status.HTTP_409_CONFLICT,
+                message="Approval token was already used.",
             ) from exc
 
         return ApprovalDecisionResponse(

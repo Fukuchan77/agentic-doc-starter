@@ -10,7 +10,10 @@ export const JOB_APPROVAL_DECIDED_EVENT = "job/approval.decided" as const;
 
 export const MoneyStrSchema = z
   .string()
-  .regex(/^-?\d+(\.\d+)?$/, "Monetary amounts must be serialized decimal strings");
+  .regex(
+    /^-?[0-9]{1,15}(\.[0-9]{1,4})?$/,
+    "Monetary amounts must be decimal strings with at most 15 integer and 4 fraction digits",
+  );
 
 export const Sha256HexSchema = z
   .string()

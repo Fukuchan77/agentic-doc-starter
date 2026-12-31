@@ -5,7 +5,9 @@ from __future__ import annotations
 import dataclasses
 import re
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
 
 from app.hitl.chain import GENESIS_HASH, AuditEntry, build_entry, compute_entry_hash, verify
 
@@ -146,3 +148,24 @@ def test_verify_empty_ledger_is_valid() -> None:
     assert report.valid is True
     assert report.entry_count == 0
     assert report.first_invalid_index is None
+
+
+def test_recorded_at_is_normalized_to_utc_and_must_be_aware() -> None:
+    def entry_at(recorded_at: datetime) -> AuditEntry:
+        return build_entry(
+            job_id=JOB_ID,
+            tenant_id="tenant-a",
+            requester_id="requester-1",
+            approver_id="approver-1",
+            decision="approved",
+            recorded_at=recorded_at,
+            prev_hash=GENESIS_HASH,
+        )
+
+    jst = datetime(2026, 1, 1, 9, 0, 0, tzinfo=timezone(timedelta(hours=9)))
+    entry = entry_at(jst)
+    assert entry.entry_hash == VECTOR_1_HASH
+    assert entry.recorded_at.isoformat() == "2026-01-01T00:00:00+00:00"
+    assert verify([replace(entry, recorded_at=jst)]).valid is True
+    with pytest.raises(ValueError, match="timezone-aware"):
+        entry_at(datetime(2026, 1, 1))

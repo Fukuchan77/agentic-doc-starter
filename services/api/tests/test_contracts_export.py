@@ -42,7 +42,7 @@ from app.models.jobs import (
 MONEY_ADAPTER: TypeAdapter[MoneyStr] = TypeAdapter(MoneyStr)
 IDEMPOTENCY_KEY_ADAPTER: TypeAdapter[IdempotencyKey] = TypeAdapter(IdempotencyKey)
 
-EXPECTED_MONEY_PATTERN = r"^-?\d+(\.\d+)?$"
+EXPECTED_MONEY_PATTERN = r"^-?[0-9]{1,15}(\.[0-9]{1,4})?$"
 
 
 @pytest.mark.parametrize(

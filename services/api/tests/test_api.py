@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from uuid import uuid4
 
 import pytest
@@ -58,6 +59,7 @@ def test_approval_enforces_sod_and_single_use_token() -> None:
         },
     )
     assert self_approve.status_code == 403
+    assert self_approve.json()["code"] == "SEPARATION_OF_DUTIES_VIOLATION"
 
     # Distinct approver succeeds (200)
     ok = client.post(
@@ -87,6 +89,8 @@ def test_approval_enforces_sod_and_single_use_token() -> None:
         },
     )
     assert replay.status_code == 409
+    assert replay.json()["code"] == "APPROVAL_TOKEN_REPLAYED"
+    assert token not in replay.text
 
 
 def _analyze_payload(**amounts: object) -> dict[str, object]:
@@ -110,7 +114,9 @@ def test_analyze_requires_approval_even_when_every_check_passes() -> None:
     assert body["requires_hitl"] is True
 
 
-@pytest.mark.parametrize("amount", [110, 110.0, "1e3", "1_000", " 110", "NaN"])
+@pytest.mark.parametrize(
+    "amount", [110, 110.0, "1e3", "1_000", " 110", "NaN", "\uff11\uff11\uff10"]
+)
 def test_analyze_rejects_amounts_that_are_not_decimal_strings(amount: object) -> None:
     client = TestClient(create_app())
     response = client.post("/api/v1/proposals/analyze", json=_analyze_payload(total_amount=amount))
@@ -171,7 +177,9 @@ def test_validation_error_returns_issues_without_input_values() -> None:
     assert response.headers.get("cache-control") == "no-store"
 
 
-def test_unexpected_exception_returns_fixed_500_without_internals() -> None:
+def test_unexpected_exception_returns_and_logs_no_internals(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     app = create_app()
 
     @app.get("/_test/crash")
@@ -179,8 +187,13 @@ def test_unexpected_exception_returns_fixed_500_without_internals() -> None:
         msg = "sensitive db password at /internal/secret/path.py"
         raise RuntimeError(msg)
 
-    client = TestClient(app, raise_server_exceptions=False)
-    response = client.get("/_test/crash")
+    # raise_server_exceptions stays on: nothing may reach the server, which would log it.
+    client = TestClient(app)
+    with caplog.at_level(logging.DEBUG):
+        response = client.get("/_test/crash")
+    assert "RuntimeError" in caplog.text
+    assert "test_api.py" in caplog.text
+    assert "sensitive db password" not in caplog.text
     assert response.status_code == 500
     assert response.json() == {
         "code": "INTERNAL_ERROR",
@@ -201,3 +214,29 @@ def test_cache_control_no_store_on_200_and_404() -> None:
     not_found_res = client.get("/api/v1/does-not-exist")
     assert not_found_res.status_code == 404
     assert not_found_res.headers.get("cache-control") == "no-store"
+    assert not_found_res.json() == {"code": "NOT_FOUND", "message": "Not Found"}
+
+    wrong_method = client.get("/api/v1/proposals/analyze")
+    assert wrong_method.status_code == 405
+    assert wrong_method.headers.get("allow") == "POST"
+    assert wrong_method.json() == {"code": "METHOD_NOT_ALLOWED", "message": "Method Not Allowed"}
+
+
+def test_analyze_limits_amounts_so_the_arithmetic_check_stays_exact() -> None:
+    client = TestClient(create_app())
+
+    def analyze(subtotal: str, tax: str, total: str) -> tuple[int, str | None]:
+        payload = _analyze_payload(subtotal_amount=subtotal, tax_amount=tax, total_amount=total)
+        response = client.post("/api/v1/proposals/analyze", json=payload)
+        checks = response.json().get("deterministic_checks", [])
+        by_code = {check["rule_code"]: check["status"] for check in checks}
+        return response.status_code, by_code.get("AMOUNT_TOTAL_MATCH")
+
+    # Decimal rounds at 28 digits: 10**30 + 1 would compare equal to 10**30.
+    assert analyze(str(10**30), "1", str(10**30)) == (422, None)
+    assert analyze("1000000000000000", "0", "1000000000000000") == (422, None)
+    assert analyze("1.00001", "0", "1.00001") == (422, None)
+
+    largest = "999999999999999.9999"
+    assert analyze(largest, "0", largest) == (200, "pass")
+    assert analyze(largest, "-0.0001", largest) == (200, "block")
