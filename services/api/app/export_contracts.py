@@ -5,16 +5,33 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.config.settings import Settings
 from app.main import AppOverrides, create_app
 from app.models.contracts import SSE_EVENT_ADAPTER
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from app.agents.document_analyzer import AnalysisOutcome
+    from app.models.contracts import EvidenceBoundingBox
+
+
+class _UnusedAnalyzer:
+    async def assess(
+        self,
+        document_text: str,
+        evidence: Sequence[EvidenceBoundingBox],
+    ) -> AnalysisOutcome:
+        raise NotImplementedError
+
 
 def export_contracts(openapi_out: Path, sse_out: Path) -> None:
     """Write deterministic JSON snapshots for OpenAPI 3.1 and SSE event contracts."""
     fixed_settings = Settings(app_env="local", access_guard="dev_headers")
-    application = create_app(AppOverrides(settings=fixed_settings))
+    # The schema never calls the model, and the environment's provider may have no credentials here.
+    application = create_app(AppOverrides(settings=fixed_settings, analyzer=_UnusedAnalyzer()))
     openapi_out.parent.mkdir(parents=True, exist_ok=True)
     sse_out.parent.mkdir(parents=True, exist_ok=True)
 

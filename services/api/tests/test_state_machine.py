@@ -59,13 +59,14 @@ def test_all_64_status_pairs_match_transition_table(
     target: JobStatus,
 ) -> None:
     is_allowed_edge = (current, target) in EXPECTED_FORWARD_AND_FAILURE_TRANSITIONS
-    is_terminal_noop = current in EXPECTED_TERMINAL_STATUSES and current == target
+    # A retried Worker step re-applies the status it already set.
+    is_noop = current == target
 
-    assert can_transition(current, target) is (is_allowed_edge or is_terminal_noop)
+    assert can_transition(current, target) is (is_allowed_edge or is_noop)
 
     if is_allowed_edge:
         assert validate_transition(current, target) is True
-    elif is_terminal_noop:
+    elif is_noop:
         assert validate_transition(current, target) is False
     else:
         with pytest.raises(DomainError) as exc_info:
@@ -82,7 +83,6 @@ def test_all_64_status_pairs_match_transition_table(
         (JobStatus.COMPLETED, JobStatus.FAILED),
         (JobStatus.PARSING, JobStatus.QUEUED),
         (JobStatus.REJECTED, JobStatus.COMPLETED),
-        (JobStatus.QUEUED, JobStatus.QUEUED),
     ],
 )
 def test_disallowed_transitions_raise_409_invalid_status_transition(

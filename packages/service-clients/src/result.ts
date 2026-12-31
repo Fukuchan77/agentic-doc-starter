@@ -81,3 +81,31 @@ export async function serviceErrorFromResponse(response: Response): Promise<Serv
 
   return serviceErrorFromStatus(response.status, fallbackCode, fallbackMessage);
 }
+
+/**
+ * Read a 2xx body and validate it. A body that cannot be received rejects, so that the caller
+ * classifies it as a timeout or network failure (retriable). A body that arrives but is not
+ * what the contract says is INVALID_RESPONSE (not retriable).
+ */
+export async function readJsonResponse<T>(
+  response: Response,
+  schema: z.ZodType<T>,
+): Promise<Result<T>> {
+  const text = await response.text();
+  const invalid = (message: string) =>
+    err({ status: response.status, code: "INVALID_RESPONSE", message, retriable: false });
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch (error: unknown) {
+    return invalid(error instanceof Error ? error.message : "Failed to parse JSON response");
+  }
+
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    return invalid(`Response failed schema validation: ${issues}`);
+  }
+  return ok(parsed.data);
+}

@@ -165,3 +165,55 @@ describe("createDocServiceClient", () => {
     }
   });
 });
+
+function brokenBodyResponse(error: Error): Response {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"job_id":'));
+      controller.error(error);
+    },
+  });
+  return new Response(stream, { status: 200 });
+}
+
+/** Sends headers, then never finishes the body until the request is aborted. */
+const stalledBodyFetch: typeof fetch = async (_input, init) => {
+  const stream = new ReadableStream({
+    start(controller) {
+      init?.signal?.addEventListener("abort", () => {
+        controller.error(new DOMException("aborted", "AbortError"));
+      });
+    },
+  });
+  return new Response(stream, { status: 200 });
+};
+
+describe("createDocServiceClient body failures", () => {
+  const input = { bytes: new Uint8Array([1]), extension: ".pdf" } as const;
+
+  it("treats a connection lost mid-body as retriable", async () => {
+    const client = createDocServiceClient({
+      baseUrl: "http://doc.test",
+      fetchFn: async () => brokenBodyResponse(new TypeError("terminated")),
+    });
+
+    const result = await client.parse(WORKFLOW_CTX, input);
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "NETWORK_ERROR", retriable: true },
+    });
+  });
+
+  it("reports a body that stalls past the limit as a timeout", async () => {
+    const client = createDocServiceClient({
+      baseUrl: "http://doc.test",
+      fetchFn: stalledBodyFetch,
+      parseTimeoutMs: 50,
+    });
+
+    const result = await client.parse(WORKFLOW_CTX, input);
+
+    expect(result).toMatchObject({ ok: false, error: { code: "TIMEOUT", retriable: true } });
+  }, 2_000);
+});
