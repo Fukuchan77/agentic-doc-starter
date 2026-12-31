@@ -332,7 +332,7 @@ _Traces:_ REQ-001, REQ-002, REQ-005, REQ-008, DES-C13
   _Traces:_ REQ-002, REQ-005, DES-C13
   _Done when:_ `contextHeaders({tenantId:"t1", actorId:"u1", roles:["requester","approver"]})` が `{"X-Dev-Tenant-Id":"t1","X-Dev-Actor-Id":"u1","X-Dev-Roles":"requester,approver"}` を返す; `documentBlobUri("t1","11111111-1111-4111-8111-111111111111",".pdf")` が `blob://documents/t1/11111111-1111-4111-8111-111111111111/document.pdf` を返し、拡張子が `.pdf`・`.pptx`・`.xlsx` 以外（`.docx`、`.html`、`.exe`、`pdf`）、`tenantId` に `/` や `..` を含む場合は例外; `parseBlobUri` は同じ形式を `{tenantId, jobId, ext}` に戻し、`blob://other/...`、`azurite://documents/...`、`https://...`、セグメント不足は例外; `createInMemoryBlobStore` は `put` したバイト列を `get` で返し、未存在の URI の `get` は `BlobNotFoundError`; `createAzureBlobStore` は URI のコンテナ・名前を `documents` コンテナの Blob 名 `{tenant}/{job}/document{ext}` に写す（実接続はせず、名前の写像を純関数として検証する）; `Result` の `ok`/`err` と `ServiceError{status, code, message, retriable}` を定義し、`status >= 500` とネットワーク失敗は `retriable: true`、4xx は `false`; `test` が `--passWithNoTests` なしの `vitest run`、`typecheck` が `tsc --noEmit` で、`mise run test:ts` の出力にこのパッケージのテストが現れる
   _Prove:_ ヘッダー名 → `X-Dev-Actor-Id` を別名にする; ロールの連結 → 区切りをセミコロンにする; URI の組み立て → ファイル名に元のファイル名を使う; 拡張子の許可 → 検査を外す; パス逃れの拒否 → `..` の検査を外す; 不正スキームの拒否 → `parseBlobUri` が任意のスキームを受理する; 未存在の失敗 → 空のバイト列を返す; 名前の写像 → テナントを落とす; 再試行可否 → 4xx を `retriable: true` にする; 型検査の実行 → `typecheck` を no-op に戻す（型エラーを 1 つ入れても `mise run lint:ts` が通ることで検出する）
-- [ ] 10.2 Agent API と Document Service の型付きクライアントを実装する（応答は Zod で実行時検証し、生成型に結び付ける）
+- [x] 10.2 Agent API と Document Service の型付きクライアントを実装する（応答は Zod で実行時検証し、生成型に結び付ける）
   _Boundary:_ `packages/service-clients/src/response-schemas.ts`, `packages/service-clients/src/agent-api.ts`, `packages/service-clients/src/doc-service.ts`, `packages/service-clients/tests/agent-api.spec.ts`, `packages/service-clients/tests/doc-service.spec.ts`
   _Depends:_ 10.1, 9.2
   _Requirements:_ 1.8, 5.8, 8.8
@@ -444,7 +444,7 @@ _Depends:_ 7, 8, 11
 _Requirements:_ 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.8, 14.9
 _Traces:_ REQ-014, DES-C17
 
-- [ ] 13.1 (P) 結合テスト用の Python サーバー起動（フェイク分析器つき Agent API、テスト用 PDF パーサつき Document Service）を実装する
+- [x] 13.1 (P) 結合テスト用の Python サーバー起動（フェイク分析器つき Agent API、テスト用 PDF パーサつき Document Service）を実装する
   _Boundary:_ `services/api/tests/support/integration_server.py`, `services/doc/tests/support/__init__.py`, `services/doc/tests/support/pdfium_parser.py`, `services/doc/tests/support/integration_server.py`, `services/api/tests/test_integration_server.py`, `services/doc/tests/test_pdfium_parser.py`
   _Depends:_ 6.3, 8.5
   _Requirements:_ 14.1, 14.2
@@ -505,7 +505,7 @@ _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015
   _Traces:_ REQ-009, REQ-011, REQ-013, DES-C20
   _Done when:_ `docker-compose.yml` に `inngest`（`inngest/inngest:v1.60.0`、コマンド `inngest dev --no-discovery`、環境変数 `DO_NOT_TRACK=1`、`127.0.0.1:8288:8288` と `127.0.0.1:8289:8289`、`mem_limit: 256m`）があり、Postgres が `512m`、Valkey が `256m`、Azurite が `320m` で、4 サービスの `mem_limit` 合計が 1344 MiB 以下（1.35 GB 以下）、すべてのポート公開が `127.0.0.1:` で始まる; `.env.example` に `ACCESS_GUARD=dev_headers`、`EMBEDDING_BACKEND=hf_local` と対応する `EMBEDDING_MODEL`、`OLLAMA_MAX_LOADED_MODELS=1`、`INNGEST_DEV=1`、`INNGEST_BASE_URL=http://127.0.0.1:8288`、`BLOB_CONTAINER=documents`、`OLLAMA_NO_CLOUD=1` があり、値は仮値のみで（`sk-`、`AKIA`、40 文字超のランダム文字列を含まない）、クラウド API キーの行はコメントアウトされ、`.env.example` を `.env` にコピーして `Settings()` と `DocSettings()` が読み込めて例外にならない; `.gitleaks.toml` の例外パスが `.env.example` などの仮値ファイルだけで、各例外に追加理由のコメントがある; `scripts/mlx-serve.sh` は `127.0.0.1` 以外にバインドせず、`uname`・`sw_vers`・`uvx` をスタブした 2 つの環境、(1) Apple Silicon でない（`uname -m` が `x86_64`、macOS 15）、(2) Apple Silicon だが macOS 14、のそれぞれで理由を出力して終了コード 1 になり、`uvx` を呼ばない; MLX サーバーは本体の `uv.lock` に含まれない（`uv.lock` に `mlx-lm` が無い）
   _Prove:_ メモリの合計 → Postgres を 768m に戻す（合計 1600 MiB で赤）; ループバック公開 → ポートを `0.0.0.0` に変える; Inngest の公開範囲 → 同上; `.env.example` の読み込み → 不正な値を入れる; 仮値のみ → 実在の形式のキーを置く; 例外の限定 → `.gitleaks.toml` に広い allowlist を足す; ループバック限定の MLX → ホストを `0.0.0.0` にする; macOS 15 の検査 → 検査を外す（(2) が赤になる）; Apple Silicon の検査 → 検査を外す（(1) が赤になる）; 本体 lock の隔離 → `mlx-lm` を依存に加える
-- [ ] 14.4 `mise run gate` とテスト検査（スキップ 0・カバレッジ・型検査・リント設定）を整える
+- [x] 14.4 `mise run gate` とテスト検査（スキップ 0・カバレッジ・型検査・リント設定）を整える
   _Boundary:_ `mise.toml`, `biome.json`, `package.json`, `scripts/sync-contracts.sh`, `scripts/assert-no-skipped-tests.mjs`, `scripts/tests/test_assert_no_skipped_tests.py`
   _Depends:_ 8.5, 9.2, 9.3, 14.1, 14.2
   _Requirements:_ 8.3, 9.6, 10.5, 12.1, 12.4, 12.5, 12.6, 12.7, 14.9, 15.2
