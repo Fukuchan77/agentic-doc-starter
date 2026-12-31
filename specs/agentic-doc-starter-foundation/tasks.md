@@ -144,8 +144,8 @@ _Traces:_ REQ-001, REQ-002, REQ-004, DES-C2
   _Depends:_ 3.1, 2.2
   _Requirements:_ 1.9, 2.15
   _Traces:_ REQ-001, REQ-002, DES-C2
-  _Done when:_ 許可される遷移は `queued→parsing`、`parsing→analyzing`、`analyzing→awaiting_approval`、`awaiting_approval→completed`、`awaiting_approval→rejected`、`awaiting_approval→expired`、および終端以外の 4 状態（`queued`/`parsing`/`analyzing`/`awaiting_approval`）から `failed` のみ; 終端 4 状態（`completed`/`rejected`/`expired`/`failed`）への同じ状態の再設定は冪等に成功（変更なし）; 上記以外（例 `queued→completed`、承認を飛ばす `analyzing→completed`、`completed→failed`、`parsing→queued`、`rejected→completed`）は `INVALID_STATUS_TRANSITION`（409）; 判定関数は 8×8 の全組み合わせで表と一致する
-  _Prove:_ 許可遷移 → 表から 1 行を欠かす; 終端の冪等 → 同一状態の再設定を拒否する; 不正遷移の 409 → 未知の遷移を許可する; 承認を飛ばす遷移の拒否 → `analyzing→completed` を許可に加える; 終端からの離脱 → `completed→failed` を許可に加える; 全組み合わせ → `awaiting_approval→completed` を `analyzing→awaiting_approval` と取り違える
+  _Done when:_ 許可される遷移は `queued→parsing`、`parsing→analyzing`、`analyzing→awaiting_approval`、`awaiting_approval→completed`、`awaiting_approval→rejected`、`awaiting_approval→expired`、および終端以外の 4 状態（`queued`/`parsing`/`analyzing`/`awaiting_approval`）から `failed` のみ; 8 状態すべてで、現在と同じ状態の再設定は冪等に成功（変更なし）; 上記以外（例 `queued→completed`、承認を飛ばす `analyzing→completed`、`completed→failed`、`parsing→queued`、`rejected→completed`）は `INVALID_STATUS_TRANSITION`（409）; 判定関数は 8×8 の全組み合わせで表と一致する
+  _Prove:_ 許可遷移 → 表から 1 行を欠かす; 同じ状態の冪等 → 同一状態の再設定を拒否する; 不正遷移の 409 → 未知の遷移を許可する; 承認を飛ばす遷移の拒否 → `analyzing→completed` を許可に加える; 終端からの離脱 → `completed→failed` を許可に加える; 全組み合わせ → `awaiting_approval→completed` を `analyzing→awaiting_approval` と取り違える
 - [x] 5.2 ジョブのリポジトリ（Protocol と InMemory 実装）を実装する（登録・冪等キー・テナント絞り込み・状態遷移・提案とトークンの保持・判断の記録・commit の高々 1 回）
   _Boundary:_ `services/api/app/jobs/repository.py`, `services/api/tests/test_jobs.py`
   _Depends:_ 5.1, 4.2, 2.3
@@ -166,6 +166,7 @@ _Traces:_ REQ-001, REQ-002, REQ-004, DES-C2
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
 
 - `job_id` は呼び出し元が決めるため、登録時に同じテナント内の重複を拒否する。
+- 再試行した Worker ステップは自分が設定した状態をもう一度送るため、同じ状態の再設定は非終端でも成功させる（`awaiting_since` と `failure` は最初の値を保つ）。
 
 ## 6. Agent API：分析（LLM と合成規則）
 
@@ -202,6 +203,7 @@ _Traces:_ REQ-004, REQ-006, REQ-009, DES-C3, DES-C10
 
 - モデル SDK の例外も `app.llm.factory`（`INVALID_OUTPUT_ERRORS`）経由で使う。`pydantic_ai.exceptions` は Ruff の禁止対象。
 - Pydantic AI 2.85 は初回実行のバナーの後、1 日 1 回 `info.pydantic.dev` に更新を確認する。憲章 §7 のため factory と `mise.toml` で無効にする。版を上げるときは外部通信の追加を確認する。
+- 同じジョブの同時分析はジョブ単位の `asyncio.Lock` で直列化する。分析器は `create_app` で作り、プロバイダー設定の不足は起動時に失敗させる（契約出力は呼ばれないスタブを渡す）。
 
 ## 7. Agent API：承認判断・承認待ち・台帳照会
 
@@ -229,6 +231,7 @@ _Traces:_ REQ-001, REQ-005, REQ-006, REQ-007, DES-C4, DES-C5
 
 - 7.1 `ApprovalService.decide` acquires `job_repo.locked(ctx.tenant_id, job_id)` and checks 404 → SoD 403 → replay/already-decided 409 → non-awaiting 409 → invalid token 403 → ledger append + `record_decision` atomically using `hmac.compare_digest`.
 - 7.2 Legacy `InMemoryAuditLedger`, `SeparationOfDutiesError`, `TokenReplayError`, `AuditLedgerEntry`, and `get_ledger` were removed; `ApprovalDecisionRequest` sets `extra="forbid"` and omits `requester_id` / `approver_id`.
+- `hmac.compare_digest` の `str` は ASCII 専用なので、トークンは bytes にして比べる。
 
 ## 8. Document Service：設定・アップロード・座標・解析
 
@@ -343,6 +346,7 @@ _Traces:_ REQ-001, REQ-002, REQ-005, REQ-008, DES-C13
 ### Implementation Notes
 
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 時間切れは本文の受信まで掛け、本文は `text()` で受けてから JSON と契約を検証する（受信失敗は再試行可能、内容の不正は不可）。
 
 ## 11. Worker（Inngest ワークフロー）
 

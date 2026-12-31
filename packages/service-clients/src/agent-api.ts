@@ -21,6 +21,7 @@ import {
   err,
   ok,
   type Result,
+  readJsonResponse,
   type ServiceError,
   serviceErrorFromNetwork,
   serviceErrorFromResponse,
@@ -94,6 +95,12 @@ export interface AgentApiClient {
   ): Promise<Result<CommitResponse, ServiceError>>;
 }
 
+interface RequestParts {
+  readonly body?: unknown;
+  readonly extraHeaders?: Record<string, string>;
+  readonly timeoutMs?: number | undefined;
+}
+
 function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, "");
 }
@@ -121,16 +128,14 @@ export function createAgentApiClient(options: AgentApiClientOptions): AgentApiCl
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS;
   const analyzeTimeoutMs = options.analyzeTimeoutMs ?? DEFAULT_ANALYZE_TIMEOUT_MS;
 
-  async function sendRequest(
+  // The time limit covers reading the body too, so `read` runs before the timer is cleared.
+  async function sendRequest<T>(
     ctx: CallerContext,
     method: string,
     path: string,
-    init: {
-      readonly body?: unknown;
-      readonly extraHeaders?: Record<string, string>;
-      readonly timeoutMs?: number | undefined;
-    } = {},
-  ): Promise<Result<Response, ServiceError>> {
+    init: RequestParts,
+    read: (response: Response) => Promise<Result<T, ServiceError>>,
+  ): Promise<Result<T, ServiceError>> {
     const controller = new AbortController();
     const timeoutMs = init.timeoutMs ?? defaultTimeoutMs;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -156,7 +161,7 @@ export function createAgentApiClient(options: AgentApiClientOptions): AgentApiCl
       if (!response.ok) {
         return err(await serviceErrorFromResponse(response));
       }
-      return ok(response);
+      return await read(response);
     } catch (error: unknown) {
       if (controller.signal.aborted || isAbortError(error)) {
         return err(serviceErrorFromNetwork(error, "TIMEOUT"));
@@ -167,46 +172,14 @@ export function createAgentApiClient(options: AgentApiClientOptions): AgentApiCl
     }
   }
 
-  async function requestJson<T>(
+  function requestJson<T>(
     ctx: CallerContext,
     method: string,
     path: string,
     schema: z.ZodType<T>,
-    init: {
-      readonly body?: unknown;
-      readonly extraHeaders?: Record<string, string>;
-      readonly timeoutMs?: number | undefined;
-    } = {},
+    init: RequestParts = {},
   ): Promise<Result<T, ServiceError>> {
-    const responseResult = await sendRequest(ctx, method, path, init);
-    if (!responseResult.ok) {
-      return responseResult;
-    }
-
-    const response = responseResult.value;
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch (error: unknown) {
-      return err({
-        status: response.status,
-        code: "INVALID_RESPONSE",
-        message: error instanceof Error ? error.message : "Failed to parse JSON response",
-        retriable: false,
-      });
-    }
-
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      return err({
-        status: response.status,
-        code: "INVALID_RESPONSE",
-        message: `Response failed schema validation: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
-        retriable: false,
-      });
-    }
-
-    return ok(parsed.data);
+    return sendRequest(ctx, method, path, init, (response) => readJsonResponse(response, schema));
   }
 
   return {
@@ -218,17 +191,14 @@ export function createAgentApiClient(options: AgentApiClientOptions): AgentApiCl
       });
     },
 
-    async markDispatched(ctx, jobId, reqOptions) {
-      const result = await sendRequest(
+    markDispatched(ctx, jobId, reqOptions) {
+      return sendRequest(
         ctx,
         "POST",
         `/api/v1/jobs/${encodeURIComponent(jobId)}/dispatched`,
         { timeoutMs: reqOptions?.timeoutMs },
+        async () => ok(undefined),
       );
-      if (!result.ok) {
-        return result;
-      }
-      return ok(undefined);
     },
 
     getJob(ctx, jobId, reqOptions) {

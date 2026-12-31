@@ -367,3 +367,53 @@ describe("createAgentApiClient", () => {
     }
   });
 });
+
+function brokenBodyResponse(error: Error): Response {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"job_id":'));
+      controller.error(error);
+    },
+  });
+  return new Response(stream, { status: 200 });
+}
+
+/** Sends headers, then never finishes the body until the request is aborted. */
+const stalledBodyFetch: typeof fetch = async (_input, init) => {
+  const stream = new ReadableStream({
+    start(controller) {
+      init?.signal?.addEventListener("abort", () => {
+        controller.error(new DOMException("aborted", "AbortError"));
+      });
+    },
+  });
+  return new Response(stream, { status: 200 });
+};
+
+describe("createAgentApiClient body failures", () => {
+  it("treats a connection lost mid-body as retriable", async () => {
+    const client = createAgentApiClient({
+      baseUrl: "http://api.test",
+      fetchFn: async () => brokenBodyResponse(new TypeError("terminated")),
+    });
+
+    const result = await client.getJob(WORKFLOW_CTX, JOB_ID);
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "NETWORK_ERROR", retriable: true },
+    });
+  });
+
+  it("applies the time limit while reading the body", async () => {
+    const client = createAgentApiClient({
+      baseUrl: "http://api.test",
+      fetchFn: stalledBodyFetch,
+      defaultTimeoutMs: 50,
+    });
+
+    const result = await client.getJob(WORKFLOW_CTX, JOB_ID);
+
+    expect(result).toMatchObject({ ok: false, error: { code: "TIMEOUT", retriable: true } });
+  }, 2_000);
+});

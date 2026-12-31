@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
 
+from app.agents.document_analyzer import PydanticAiDocumentAnalyzer
 from app.auth.guard import AccessGuard, build_access_guard
 from app.config.settings import Settings
 from app.errors import register_error_handlers, unexpected_error_response
@@ -58,7 +59,13 @@ def create_app(overrides: AppOverrides | None = None) -> FastAPI:
         if overrides is not None and overrides.job_repo is not None
         else InMemoryJobRepository()
     )
-    analyzer = overrides.analyzer if overrides is not None else None
+    # Built here so that a provider without credentials stops startup instead of
+    # answering every analysis with 500.
+    analyzer = (
+        overrides.analyzer
+        if overrides is not None and overrides.analyzer is not None
+        else PydanticAiDocumentAnalyzer(settings)
+    )
     proposal_service = ProposalService(
         job_repo=job_repo,
         settings=settings,

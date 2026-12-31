@@ -3,8 +3,8 @@ import { type CallerContext, contextHeaders } from "./context.ts";
 import { type ParseDocumentResponse, ParseDocumentResponseSchema } from "./response-schemas.ts";
 import {
   err,
-  ok,
   type Result,
+  readJsonResponse,
   type ServiceError,
   serviceErrorFromNetwork,
   serviceErrorFromResponse,
@@ -82,29 +82,7 @@ export function createDocServiceClient(options: DocServiceClientOptions): DocSer
           return err(await serviceErrorFromResponse(response));
         }
 
-        let payload: unknown;
-        try {
-          payload = await response.json();
-        } catch (error: unknown) {
-          return err({
-            status: response.status,
-            code: "INVALID_RESPONSE",
-            message: error instanceof Error ? error.message : "Failed to parse JSON response",
-            retriable: false,
-          });
-        }
-
-        const parsed = ParseDocumentResponseSchema.safeParse(payload);
-        if (!parsed.success) {
-          return err({
-            status: response.status,
-            code: "INVALID_RESPONSE",
-            message: `Response failed schema validation: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
-            retriable: false,
-          });
-        }
-
-        return ok(parsed.data);
+        return await readJsonResponse(response, ParseDocumentResponseSchema);
       } catch (error: unknown) {
         if (controller.signal.aborted || isAbortError(error)) {
           return err(serviceErrorFromNetwork(error, "TIMEOUT"));

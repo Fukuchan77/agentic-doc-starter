@@ -177,7 +177,7 @@ stateDiagram-v2
   failed --> [*]
 ```
 
-終端状態への同じ状態の再設定は冪等に成功し、それ以外の遷移は 409 `INVALID_STATUS_TRANSITION` になる。判断の記録（decide）は状態を変えず、ジョブの `decision` を設定する。状態を変えるのは Worker だけで、Worker は台帳を見てから遷移させる。Agent API 側でも、`completed` は `/commit` だけが設定し（`/status` では 409）、`/status` の `rejected` は台帳に `rejected` がなければ 409 にする。
+現在と同じ状態の再設定は（終端かどうかを問わず）何も変えずに成功し、表にないそれ以外の遷移は 409 `INVALID_STATUS_TRANSITION` になる。判断の記録（decide）は状態を変えず、ジョブの `decision` を設定する。状態を変えるのは Worker だけで、Worker は台帳を見てから遷移させる。Agent API 側でも、`completed` は `/commit` だけが設定し（`/status` では 409）、`/status` の `rejected` は台帳に `rejected` がなければ 409 にする。
 
 ## Components
 
@@ -218,7 +218,7 @@ stateDiagram-v2
   - `DocumentAnalyzer` Protocol: `async assess(document_text: str, evidence: Sequence[EvidenceBoundingBox]) -> LlmAssessment | AnalysisFailure`
   - `PydanticAiDocumentAnalyzer(settings, profile="fast", timeout_seconds)`: `build_tool_output_agent` を使い、`anyio.fail_after(timeout_seconds)` で囲む。タイムアウト・モデル例外・出力検証失敗を `AnalysisFailure(reason)` に変換する
   - `build_proposal(request, checks, assessment_or_failure, settings) -> DocumentProposal`（純関数）
-  - `ProposalService.analyze(ctx, request) -> DocumentProposal`: ジョブ照合 → 既存提案があれば返す → 申告金額の照合（登録時の値と 10 進の値として比べ、違えば 422。`"100"` と `"100.00"` は等しい）→ ルール → LLM → 合成 → トークン発行（`secrets.token_urlsafe(32)`）→ `attach_proposal`
+  - `ProposalService.analyze(ctx, request) -> DocumentProposal`: ジョブ照合 → 既存提案があれば返す → 申告金額の照合（登録時の値と 10 進の値として比べ、違えば 422。`"100"` と `"100.00"` は等しい）→ ルール → LLM → 合成 → トークン発行（`secrets.token_urlsafe(32)`）→ `attach_proposal`。同じジョブの分析が重なった場合は 1 件ずつ処理し、後の要求は先の提案を返す（LLM を呼ぶのは 1 回。プロセス内のロックなので、Agent API を複数プロセスにするときは永続ストア側の排他が必要）。分析器は起動時に作り、認証情報が足りないプロバイダー指定は起動を失敗させる
   - エンドポイント: `POST /api/v1/proposals/analyze`（`workflow` ロール、async）
 - **Owns**: 合成規則（下記）、LLM への入力形式、LLM 失敗時の倒し方。
 - **合成規則**（`build_proposal`）:
@@ -337,7 +337,7 @@ stateDiagram-v2
 - **Public interface**:
   - `CallerContext { tenantId, actorId, roles: readonly Role[] }`、`contextHeaders(ctx): Record<string, string>`
   - `createAgentApiClient({ baseUrl, fetch, timeouts? }): AgentApiClient`。メソッド: `registerJob`、`markDispatched`、`getJob`、`updateStatus`、`analyze`、`decide`、`listPending`、`getLedger`、`commit`。戻り値は `Result<T, ServiceError>`（`ServiceError { status, code, message, retriable }`、5xx・ネットワーク失敗・タイムアウトは `retriable: true`）
-  - 呼び出しごとの上限: 分析と解析は 270 秒、それ以外は 10 秒（`AbortSignal.timeout`。テストでは短い値を渡す）。Node の `fetch` は応答ヘッダーを既定で 300 秒しか待たないため、それより短くする。Agent API が先に時間切れを処理できるように、`CHAT_REQUEST_TIMEOUT` の上限は 240 秒にする（C9）
+  - 呼び出しごとの上限: 分析と解析は 270 秒、それ以外は 10 秒（`AbortSignal.timeout`。テストでは短い値を渡す）。上限は本文の受信まで含む。本文の受信中の時間切れと切断は再試行可能な `TIMEOUT` / `NETWORK_ERROR` とし、受信できた本文が契約に合わない場合だけ再試行しない `INVALID_RESPONSE` にする。Node の `fetch` は応答ヘッダーを既定で 300 秒しか待たないため、それより短くする。Agent API が先に時間切れを処理できるように、`CHAT_REQUEST_TIMEOUT` の上限は 240 秒にする（C9）
   - `createDocServiceClient({ baseUrl, fetch, timeouts? }): DocServiceClient`。`parse(ctx, { bytes, extension }): Result<ParseResult, ServiceError>`
   - `BlobStore` interface: `put(uri, bytes)`、`get(uri): Uint8Array`。`createAzureBlobStore(connectionString)`、`createInMemoryBlobStore()`（テスト用）。`documentBlobUri(tenantId, jobId, ext)` で URI を組み立て、`parseBlobUri` で `blob://documents/` 以外を拒否する
   - 応答はすべて Zod で実行時検証する。Zod スキーマは `satisfies z.ZodType<components["schemas"][...]>` で生成型に結び付け、契約がずれたら型検査で失敗させる（`as` による未検査キャストを使わない）
@@ -607,7 +607,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `services/api/tests/conftest.py` | Create | 実モデル要求の禁止、スキップ数 0 の強制、テスト用アプリとヘッダーのフィクスチャを提供する |
 | `services/api/tests/test_api.py` | Modify | 既存の算術不一致・SoD・再利用のテストを RequestContext ベースの契約に書き換える |
 | `services/api/tests/test_auth.py` | Create | 401・403・テナント不一致・本番ガード未構成時の起動拒否を検証する |
-| `services/api/tests/test_state_machine.py` | Create | 許可遷移・終端状態の冪等・不正遷移の 409 を検証する |
+| `services/api/tests/test_state_machine.py` | Create | 許可遷移・同じ状態の再設定の冪等・不正遷移の 409 を検証する |
 | `services/api/tests/test_jobs.py` | Create | 登録・冪等キー・テナント越境 404・状態照会・commit の高々 1 回を検証する |
 | `services/api/tests/test_document_analyzer.py` | Create | FunctionModel による正常出力・タイムアウト・不正出力・本文をデータとして渡すことを検証する |
 | `services/api/tests/test_proposals.py` | Create | 合成規則（block・warning・信頼度に関わらず承認必須・LLM 失敗・指示文入り本文）と 422 の入力検証を検証する |

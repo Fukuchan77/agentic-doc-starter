@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
+import weakref
 from typing import TYPE_CHECKING
 
 from app.errors import DomainError
@@ -10,10 +12,12 @@ from app.models.jobs import ErrorCode, JobStatus
 from app.proposals.composition import build_proposal
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from app.agents.document_analyzer import DocumentAnalyzer
     from app.auth.context import RequestContext
     from app.config.settings import Settings
-    from app.jobs.repository import JobRepository
+    from app.jobs.repository import JobRecord, JobRepository
     from app.models.contracts import AnalyzeDocumentRequest, DocumentProposal
 
 
@@ -25,18 +29,25 @@ class ProposalService:
         *,
         job_repo: JobRepository,
         settings: Settings,
-        analyzer: DocumentAnalyzer | None = None,
+        analyzer: DocumentAnalyzer,
     ) -> None:
         self._jobs = job_repo
         self._settings = settings
         self._analyzer = analyzer
+        # One lock per job being analyzed; an entry goes away once nobody holds its lock.
+        self._in_flight: weakref.WeakValueDictionary[tuple[str, UUID], asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
 
-    def _get_analyzer(self) -> DocumentAnalyzer:
-        if self._analyzer is None:
-            from app.agents.document_analyzer import PydanticAiDocumentAnalyzer
-
-            self._analyzer = PydanticAiDocumentAnalyzer(self._settings)
-        return self._analyzer
+    def _require_job(self, tenant_id: str, job_id: UUID) -> JobRecord:
+        record = self._jobs.get(tenant_id, job_id)
+        if record is None:
+            raise DomainError(
+                code=ErrorCode.JOB_NOT_FOUND,
+                status=404,
+                message="Job not found.",
+            )
+        return record
 
     async def analyze(
         self,
@@ -44,13 +55,7 @@ class ProposalService:
         request: AnalyzeDocumentRequest,
     ) -> DocumentProposal:
         """Analyze a job's document or return its previously attached proposal."""
-        record = self._jobs.get(ctx.tenant_id, request.job_id)
-        if record is None:
-            raise DomainError(
-                code=ErrorCode.JOB_NOT_FOUND,
-                status=404,
-                message="Job not found.",
-            )
+        record = self._require_job(ctx.tenant_id, request.job_id)
 
         if (
             request.subtotal_amount != record.subtotal_amount
@@ -66,6 +71,23 @@ class ProposalService:
         if record.proposal is not None:
             return record.proposal
 
+        key = (ctx.tenant_id, request.job_id)
+        lock = self._in_flight.get(key)
+        if lock is None:
+            lock = self._in_flight[key] = asyncio.Lock()
+        async with lock:
+            return await self._analyze_once(ctx, request)
+
+    async def _analyze_once(
+        self,
+        ctx: RequestContext,
+        request: AnalyzeDocumentRequest,
+    ) -> DocumentProposal:
+        # Read again: another request may have finished while this one waited for the lock.
+        record = self._require_job(ctx.tenant_id, request.job_id)
+        if record.proposal is not None:
+            return record.proposal
+
         if record.status != JobStatus.ANALYZING:
             raise DomainError(
                 code=ErrorCode.JOB_NOT_READY,
@@ -73,7 +95,7 @@ class ProposalService:
                 message="Job is not in analyzing status.",
             )
 
-        outcome = await self._get_analyzer().assess(request.document_text, request.evidence_refs)
+        outcome = await self._analyzer.assess(request.document_text, request.evidence_refs)
         proposal = build_proposal(
             request=request,
             outcome=outcome,

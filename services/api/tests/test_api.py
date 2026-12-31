@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -9,15 +10,18 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import UserError
 
 from app.agents.document_analyzer import AnalysisFailure, AnalysisOutcome, LlmAssessment
+from app.auth.context import RequestContext
 from app.config.settings import Settings
 from app.hitl import ledger as ledger_module
 from app.hitl.ledger import InMemoryAuditLedgerRepository
 from app.jobs.repository import InMemoryJobRepository
 from app.main import AppOverrides, create_app
-from app.models.contracts import ErrorResponse, ValidationIssue
+from app.models.contracts import AnalyzeDocumentRequest, ErrorResponse, ValidationIssue
 from app.models.jobs import JobStatus
+from app.proposals.service import ProposalService
 from tests.conftest import dev_headers
 
 if TYPE_CHECKING:
@@ -619,3 +623,61 @@ def test_analyze_limits_amounts_so_the_arithmetic_check_stays_exact() -> None:
     largest = "999999999999999.9999"
     assert analyze(largest, "0", largest) == (200, "pass")
     assert analyze(largest, "-0.0001", largest) == (200, "block")
+
+
+def test_status_update_can_be_repeated_after_a_lost_response() -> None:
+    client, job_repo, _, _ = _make_client()
+    job_id = _register_and_advance(job_repo, target_status=JobStatus.PARSING)
+    headers = dev_headers(roles="workflow")
+
+    for status in ("parsing", "analyzing", "analyzing", "awaiting_approval"):
+        response = client.post(
+            f"/api/v1/jobs/{job_id}/status", headers=headers, json={"status": status}
+        )
+        assert response.status_code == 200, response.text
+    first = response.json()
+
+    again = client.post(
+        f"/api/v1/jobs/{job_id}/status", headers=headers, json={"status": "awaiting_approval"}
+    )
+    assert again.status_code == 200
+    assert again.json() == first
+
+
+async def test_concurrent_analysis_of_one_job_calls_the_model_once() -> None:
+    class _SlowAnalyzer(_SpyAnalyzer):
+        async def assess(
+            self, document_text: str, evidence: Sequence[EvidenceBoundingBox]
+        ) -> AnalysisOutcome:
+            await asyncio.sleep(0.05)
+            return await super().assess(document_text, evidence)
+
+    job_repo = InMemoryJobRepository()
+    analyzer = _SlowAnalyzer()
+    service = ProposalService(job_repo=job_repo, settings=Settings(), analyzer=analyzer)
+    job_id = _register_and_advance(job_repo)
+    request = AnalyzeDocumentRequest.model_validate(_analyze_payload(job_id))
+    ctx = RequestContext(tenant_id="tenant-local", actor_id="worker", roles=frozenset({"workflow"}))
+
+    first, second = await asyncio.gather(
+        service.analyze(ctx, request), service.analyze(ctx, request)
+    )
+
+    assert analyzer.calls == 1
+    assert first == second
+
+
+def test_cloud_profile_without_credentials_fails_at_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY", "OPENAI_API_VERSION"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(
+        app_env="local",
+        access_guard="dev_headers",
+        llm_profile_fast="azure:gpt-5-mini",
+        llm_profile_reasoning="azure:gpt-5-mini",
+    )
+
+    with pytest.raises(UserError):
+        create_app(AppOverrides(settings=settings))

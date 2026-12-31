@@ -49,9 +49,9 @@ def is_terminal(status: JobStatus) -> bool:
 def can_transition(current: JobStatus, target: JobStatus) -> bool:
     """Return True if transitioning from ``current`` to ``target`` is permitted.
 
-    Re-applying the same status on a terminal state is idempotent and permitted.
+    Re-applying the current status is permitted, so a retried Worker step succeeds.
     """
-    if current in TERMINAL_STATUSES and current == target:
+    if current == target:
         return True
     return target in ALLOWED_TRANSITIONS[current]
 
@@ -61,13 +61,13 @@ def validate_transition(current: JobStatus, target: JobStatus) -> bool:
 
     Returns:
         ``True`` when the transition changes the status to ``target``, or
-        ``False`` when re-applying the same terminal status (idempotent no-op).
+        ``False`` when re-applying the current status (idempotent no-op).
 
     Raises:
         DomainError: With HTTP 409 and ``INVALID_STATUS_TRANSITION`` if the
             transition is not permitted.
     """
-    if current in TERMINAL_STATUSES and current == target:
+    if current == target:
         return False
     if target in ALLOWED_TRANSITIONS[current]:
         return True
