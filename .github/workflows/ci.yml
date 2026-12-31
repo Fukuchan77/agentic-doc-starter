@@ -17,7 +17,7 @@ jobs:
     name: TypeScript (Biome / TS7 / Vitest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@v2
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec biome check .
@@ -28,7 +28,7 @@ jobs:
     name: Python services/api (Ruff / Pyright / Pytest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@v2
       - run: uv sync --directory services/api --all-groups --locked
       - run: uv run --directory services/api ruff check .
@@ -40,7 +40,7 @@ jobs:
     name: Python services/doc (Ruff / Pyright / Pytest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@v2
       - run: uv sync --directory services/doc --all-groups --locked
       - run: uv run --directory services/doc ruff check .
@@ -52,7 +52,7 @@ jobs:
     name: Contracts Drift & Origin/Model Policy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@v2
       - run: pnpm install --frozen-lockfile
       - run: uv sync --directory services/api --all-groups --locked
