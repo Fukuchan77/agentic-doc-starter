@@ -374,3 +374,20 @@ def test_pending_filters_tenant_and_sets_is_own_job() -> None:
     assert by_id[other_id].approval_token == other_tok
     assert isinstance(by_id[own_id].awaiting_since, datetime)
     assert by_id[own_id].awaiting_since.tzinfo == UTC
+
+
+@pytest.mark.parametrize("token", ["\u00e9" * 20, "\ud800" * 20])
+def test_decide_rejects_a_non_ascii_token_as_invalid(token: str) -> None:
+    jobs = InMemoryJobRepository()
+    ledger = InMemoryAuditLedgerRepository()
+    service = ApprovalService(job_repo=jobs, ledger_repo=ledger)
+    job_id, _ = _setup_job(jobs)
+
+    with pytest.raises(DomainError) as excinfo:
+        service.decide(
+            _ctx("tenant-a", "appr-1"), job_id=job_id, decision="approved", approval_token=token
+        )
+
+    assert excinfo.value.status == 403
+    assert excinfo.value.code == ErrorCode.APPROVAL_TOKEN_INVALID
+    assert ledger.all_entries() == ()

@@ -319,6 +319,15 @@
 - 統合ゲート: `mise run gate` 終了コード 0（`guard:policy` OK 82 files + origin-policy + allowlist-sync、`lint:ts` Biome 50 files + TS7 typecheck、`lint:py` Ruff + Pyright strict 0 errors、`test:ts` config 7 + schemas 12 + service-clients 25 = 44 passed / 0 skipped・todo、`test:py` `services/api` 317 passed / 98.56%・`services/doc` 164 passed / 98.06%、`test:scripts` 215 passed、`contracts:check` 差分なし）
 - 備考: ワークツリー作成と `mise` 実行はサンドボックス制約のため `BypassSandbox` で `mise run gate` を実行。Codex クロスファミリーレビューは本セッションでは未実施
 
+### Wave 6・7 レビュー指摘の修正（2026-12-31）
+
+- 同じ状態の再設定を全状態で冪等にした（`parsing`・`awaiting_approval` の再試行が 409 になっていた）
+- ASCII 以外の承認トークンを 500 ではなく 403 にした
+- TS クライアントは本文の受信にも時間制限を掛け、受信中の時間切れ・切断を再試行可能にした
+- 分析器を起動時に作り、同じジョブの同時分析で LLM を 2 回呼ばないようにした
+- 証跡: `services/api` 321 passed / 98.74%、`services/doc` 164 passed、`service-clients` 29 passed、scripts 215 passed、lint・型・ポリシー・契約差分なし。`mise run gate` はサンドボックスで実行できないため、各レッグを手で実行した
+- Wave 7 の Codex クロスファミリーレビューは引き続き未実施
+
 ### [2026-12-31 21:31] Remaining Tasks (11.2–17.2) 完了・最終ゲート検証: GO
 
 - **Worker (11.2–11.4)**:

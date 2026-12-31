@@ -66,8 +66,10 @@ class ApprovalService:
                     message="Requester cannot approve their own job.",
                 )
 
+            # compare_digest accepts str only when it is ASCII; the caller's token may not be.
             token_matches = record.approval_token is not None and hmac.compare_digest(
-                record.approval_token, approval_token
+                record.approval_token.encode(),
+                approval_token.encode("utf-8", "surrogatepass"),
             )
 
             if record.decision is not None or record.token_consumed:
