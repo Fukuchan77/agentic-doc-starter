@@ -356,3 +356,81 @@ def test_list_awaiting_filters_by_tenant_status_and_requires_hitl() -> None:
     assert repo.get("tenant-a", j_queued) is not None
     awaiting = repo.list_awaiting("tenant-a")
     assert [r.job_id for r in awaiting] == [j_hitl]
+
+
+def test_register_refuses_a_job_id_that_is_already_registered() -> None:
+    repo = InMemoryJobRepository()
+    job_id = uuid4()
+
+    def _register(requester_id: str, key: str, total: str) -> None:
+        repo.register(
+            job_id=job_id,
+            tenant_id="t1",
+            requester_id=requester_id,
+            idempotency_key=key,
+            document_sha256="a" * 64,
+            document_blob_uri=f"blob://documents/t1/{job_id}/document.pdf",
+            subtotal_amount=Decimal("100"),
+            tax_amount=Decimal("10"),
+            total_amount=Decimal(total),
+        )
+
+    _register("alice", "key-alice-0001", "110")
+    repo.transition("t1", job_id, JobStatus.PARSING)
+    before = repo.get("t1", job_id)
+
+    for requester_id, key in (("bob", "key-bob-000001"), ("alice", "key-alice-0002")):
+        with pytest.raises(DomainError) as excinfo:
+            _register(requester_id, key, "999999")
+        assert excinfo.value.status == 422
+        assert excinfo.value.code == ErrorCode.VALIDATION_FAILED
+
+    assert repo.get("t1", job_id) == before
+
+
+def test_list_awaiting_omits_jobs_that_already_have_a_decision() -> None:
+    repo = InMemoryJobRepository()
+    job_id = uuid4()
+    repo.register(
+        job_id=job_id,
+        tenant_id="t1",
+        requester_id="alice",
+        idempotency_key="key-alice-0001",
+        document_sha256="a" * 64,
+        document_blob_uri=f"blob://documents/t1/{job_id}/document.pdf",
+        subtotal_amount=Decimal("100"),
+        tax_amount=Decimal("10"),
+        total_amount=Decimal("110"),
+    )
+    for status in (JobStatus.PARSING, JobStatus.ANALYZING, JobStatus.AWAITING_APPROVAL):
+        repo.transition("t1", job_id, status)
+    proposal = DocumentProposal.model_validate(
+        {
+            "job_id": job_id,
+            "category": "operating_expense",
+            "subtotal_amount": "100",
+            "tax_amount": "10",
+            "total_amount": "110",
+            "summary": "summary",
+            "confidence": 0.9,
+            "evidence_refs": [
+                {"page_number": 1, "x0": 0, "y0": 0, "x1": 1, "y1": 1, "snippet": "110"}
+            ],
+            "deterministic_checks": [],
+            "requires_hitl": True,
+        }
+    )
+    repo.attach_proposal("t1", job_id, proposal, "t" * 43)
+    assert [job.job_id for job in repo.list_awaiting("t1")] == [job_id]
+
+    with repo.locked("t1", job_id) as handle:
+        assert handle is not None
+        handle.record_decision(
+            approver_id="bob",
+            decision="rejected",
+            comment=None,
+            ledger_hash="1" * 64,
+            recorded_at=datetime.now(UTC),
+        )
+
+    assert repo.list_awaiting("t1") == ()

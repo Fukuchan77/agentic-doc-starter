@@ -438,7 +438,7 @@ stateDiagram-v2
 
 - **Responsibility**: クラウドキーなしで全サービスを `127.0.0.1` 上で起動できる構成を提供する。
 - **Public interface**:
-  - `docker-compose.yml`: `inngest`（`inngest/inngest:v1.60.0`、`inngest dev --no-discovery`、`127.0.0.1:8288`/`8289`、`mem_limit: 256m`）を追加し、Postgres を `512m` に下げる（合計 1344 MiB ≤ 1.35 GB）
+  - `docker-compose.yml`: `inngest`（`inngest/inngest:v1.60.0`、`inngest dev --no-discovery`、`127.0.0.1:8288`/`8289`、`mem_limit: 256m`）を追加し、Postgres を `512m` に下げる（合計 1344 MiB ≤ 1.35 GB）。Dev Server には `DO_NOT_TRACK=1` を渡し、外部（`inn.gs`）への接続を止める
   - `.env.example`: `ACCESS_GUARD=dev_headers`、`EMBEDDING_BACKEND` と `EMBEDDING_MODEL` の組、`OLLAMA_MAX_LOADED_MODELS=1`、`INNGEST_DEV=1`、`INNGEST_BASE_URL=http://127.0.0.1:8288`、`BLOB_CONTAINER=documents` を追加する。仮値のみ
   - `mise.toml`: `dev:*` タスクがルートの `.env` を読む。`dev:all` は追加しない（各サービスを別端末で起動する）
   - `scripts/mlx-serve.sh`: 既存（Apple Silicon と macOS 15 以上を検査、`127.0.0.1` に限定、`uvx` で隔離）

@@ -287,6 +287,15 @@ class InMemoryJobRepository:
                     dispatched=existing_slot.record.dispatched,
                 )
 
+            # job_id comes from the caller. Reusing it would replace the other job's
+            # requester, amounts, decision and commit record.
+            if (tenant_id, job_id) in self._slots:
+                raise DomainError(
+                    code=ErrorCode.VALIDATION_FAILED,
+                    status=422,
+                    message="job_id is already registered.",
+                )
+
             now = self._clock()
             record = JobRecord(
                 job_id=job_id,
@@ -430,6 +439,8 @@ class InMemoryJobRepository:
                 rec = slot.record
                 if (
                     rec.status == JobStatus.AWAITING_APPROVAL
+                    # Decided jobs keep this status until the Worker moves them on.
+                    and rec.decision is None
                     and rec.proposal is not None
                     and rec.proposal.requires_hitl
                 ):
