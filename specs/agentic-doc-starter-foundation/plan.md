@@ -805,6 +805,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `docs/adr/0008-declared-amounts-and-llm-scope.md` | Create | 金額を申告値とし、LLM を分類・要約・信頼度に限る判断を記録する |
 | `docs/adr/0009-typescript-two-tier-compiler.md` | Create | TS 7 と `packages/schemas` の TS 6.0.3 隔離の判断・撤去条件を記録する |
 | `docs/adr/0010-integration-tests-over-loopback.md` | Create | 結合テストを子プロセスのループバックで繋ぐ判断を記録する |
+| `docs/adr/0011-opencv-origin-exception.md` | Create | OpenCV の使用を憲章 1 の例外として認める判断を記録する（**作成済み、2026-12-31**） |
 | `.sdd/security/threat-model.md` | Create | なりすまし承認・トークン再利用・台帳改ざん・プロンプト注入・悪意あるアップロード・テナント越境の脅威と対策を記録する |
 | `.sdd/security/reviewed-decisions.md` | Create | 承認者へのトークン表示、Document Service の認可なし、スタブ認証の任意ロール、Inngest Dev Server イメージの SSPL-1.0（未改変・`127.0.0.1` のみ・第三者へ提供しない前提）など、受け入れたリスクを記録する |
 
