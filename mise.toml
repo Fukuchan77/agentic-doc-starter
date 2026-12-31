@@ -88,9 +88,19 @@ uv run --directory services/api python ../../scripts/check-origin-policy.py
 uv run --directory services/api python ../../scripts/check-allowlist-sync.py
 """
 
+[tasks."test:integration"]
+description = "Run loopback integration tests across Worker, Agent API, and Document Service"
+run = """
+set -eu
+REPORT_DIR="$(mktemp -d)"
+trap 'rm -rf "$REPORT_DIR"' EXIT
+pnpm --filter @starter/worker run test:integration --reporter=default --reporter=json --outputFile="$REPORT_DIR/worker-integration.json"
+node scripts/assert-no-skipped-tests.mjs "$REPORT_DIR/worker-integration.json"
+"""
+
 [tasks.gate]
 description = "Run full local quality gate"
-depends = ["lint:ts", "lint:py", "test:ts", "test:py", "test:scripts", "guard:policy", "contracts:check"]
+depends = ["lint:ts", "lint:py", "test:ts", "test:py", "test:scripts", "guard:policy", "contracts:check", "test:integration"]
 
 [tasks.ci]
 description = "Alias for gate"

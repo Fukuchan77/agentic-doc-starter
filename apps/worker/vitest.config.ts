@@ -27,6 +27,8 @@ export default defineConfig({
           name: "integration",
           include: ["tests/integration/**/*.spec.ts"],
           testTimeout: 60_000,
+          // Hooks start both Python services and wait up to 60 seconds for each READY line.
+          hookTimeout: 70_000,
           sequence: {
             shuffle: true,
           },
