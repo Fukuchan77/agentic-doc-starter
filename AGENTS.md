@@ -8,13 +8,15 @@ Polyglot Agentic AI starter monorepo: a TypeScript side (pnpm workspace: `apps/w
 
 ## Commands
 
-All entry points are `mise run <task>` (see `mise.toml`). There is currently no `gate` task; `mise run ci` is the full local gate (lint:ts, lint:py, test:ts, test:py, test:scripts, guard:policy).
+All entry points are `mise run <task>` (see `mise.toml`). `mise run gate` is the full local gate (lint:ts, lint:py, test:ts, test:py, test:scripts, guard:policy, contracts:check, test:integration); `mise run ci` is an alias.
 
 - `mise run setup` — install TS + both Python services' dependencies
 - `mise run lint:ts` — `biome check .` + `pnpm -r run typecheck` (TypeScript 7)
 - `mise run lint:py` — ruff check, ruff format --check, pyright (strict) for both services
-- `mise run test:ts` / `mise run test:py` — vitest / pytest (Python tests are hermetic, `HF_HUB_OFFLINE=1`)
-- `mise run guard:policy` — `scripts/forbid-model-ids.sh` + `scripts/check-origin-policy.py`
+- `mise run test:ts` / `mise run test:py` — vitest / pytest (Python tests are hermetic, `HF_HUB_OFFLINE=1`); both fail on skipped tests or coverage below the floor
+- `mise run test:integration` — the Worker's real code against both Python services on loopback ports, with a fake model
+- `mise run test:manual:ollama` / `:mlx` / `:e2e` / `:nfr` — need live backends, never part of the gate. Results go to `manual-results/`; exit code 3 means `NOT_RUN` (missing prerequisites), not success
+- `mise run guard:policy` — `scripts/forbid-model-ids.sh` + `scripts/check-origin-policy.py` + `scripts/check-allowlist-sync.py`
 - `mise run contracts:gen` — regenerate the OpenAPI/SSE contract snapshots and TS types (see below)
 - `mise run dev:infra` (Postgres 18 + pgvector, Valkey, Azurite via docker compose), `dev:api` (:8000), `dev:doc` (:8001), `dev:web`, `dev:worker`, `mlx:serve`
 - Format TS: `pnpm run format` (Biome, 2-space, 100 cols, double quotes)
@@ -22,16 +24,17 @@ All entry points are `mise run <task>` (see `mise.toml`). There is currently no 
 Single tests:
 
 - TS: `pnpm --filter @starter/schemas exec vitest run tests/contract-drift.spec.ts` (or `-t "<name>"`)
-- Python: `uv run --directory services/api pytest tests/test_api.py::<test_name>` (same for `services/doc`)
+- Python: `uv run --directory services/api pytest --no-cov tests/test_api.py::<test_name>` (same for `services/doc`; without `--no-cov` a partial run fails the coverage floor)
 
 ## Architecture
 
-Four cooperating processes (the web app and worker are mostly scaffolding/stubs today):
+Four cooperating processes. `services/api` owns all job state; the web app and worker reach it only through `packages/service-clients`:
 
-- `apps/web` (Next.js 16, AI SDK 7) — BFF. `POST /api/jobs` validates `JobRequestedEventSchema` and is meant to dispatch `job/requested` to Inngest.
-- `apps/worker` (Inngest) — durable `document-review-workflow`: parse (services/doc) → analyze (services/api) → `step.waitForEvent("job/approval.decided", timeout 7d)` for HITL → commit. Steps are currently stubs.
+- `apps/web` (Next.js 16, AI SDK 7) — BFF and screens (submit, job status, approvals, local-only dev identity). `POST /api/jobs` registers the job, stores the file, and sends `job/requested` to Inngest.
+- `apps/worker` (Inngest) — durable `document-review-workflow`: parse (services/doc) → analyze (services/api) → wait for HITL → commit. It waits in rounds of at most 1 hour until a fixed 7-day deadline and reads the ledger after each round: the `job/approval.decided` event only wakes it up, the ledger decides.
 - `services/doc` (FastAPI + Docling + LlamaIndex) — `/api/v1/parse`: extension allowlist, size cap, temp-dir staging, singleton `DocumentConverter`, pinned OCR (`tesseract` or `ocrmac` only), HybridChunker.
-- `services/api` (FastAPI + Pydantic AI) — `/api/v1/proposals/analyze` runs deterministic rules (`app/rules/engine.py`, never delegated to an LLM) and `/api/v1/approvals/decide` records HITL decisions in a hash-chained `InMemoryAuditLedger` that enforces separation of duties (requester ≠ approver) and single-use approval tokens. The analyze endpoint is still a heuristic baseline; the LLM path is `app/llm/factory.py::build_tool_output_agent`.
+- `services/api` (FastAPI + Pydantic AI) — `/api/v1/proposals/analyze` combines deterministic rules (`app/rules/engine.py`, never delegated to an LLM) with an LLM assessment (`app/agents/document_analyzer.py`; any failure becomes `manual_review`). `/api/v1/approvals/decide` enforces separation of duties (requester ≠ approver) and single-use tokens in `app/hitl/approvals.py`, then appends to a hash-chained ledger. Jobs and ledger live in memory behind repository protocols.
+- `packages/service-clients` — typed HTTP clients for both services (`Result` values instead of exceptions, retriable or not), caller-context headers, blob URIs and stores.
 
 ### Contract flow (FastAPI is the source of truth)
 

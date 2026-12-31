@@ -8,13 +8,13 @@
 |-------|--------|-------|
 | Runtime | Node 26 / Python 3.14 | `mise.toml` で固定。services 別に `.python-version` を持つ |
 | Web / BFF | Next.js 16, Vercel AI SDK 7, Zod | `apps/web`。`POST /api/jobs` が入口 |
-| Workflow | Inngest（Connect worker） | `apps/worker`。`step.waitForEvent` で HITL |
+| Workflow | Inngest v4（Connect worker） | `apps/worker`。最大 1 時間ごとの周回で台帳を確認する HITL 待機。Dev Server は docker compose |
 | Backend | FastAPI + Pydantic（`services/api`, `services/doc`） | 独立した `pyproject.toml` / `uv.lock` |
 | LLM | Pydantic AI。Ollama / MLX → Azure / Anthropic / Google | 論理プロファイルで解決 |
 | Doc parsing | Docling + LlamaIndex（HybridChunker） | OCR は `tesseract` / `ocrmac` のみ |
 | Data store | Postgres 18 + pgvector, Valkey, Azurite（docker compose） | 現状アプリは未使用（InMemory）。永続化は次 spec |
 | Lint / format | Biome（TS）、Ruff + Pyright strict（Py） | Biome: 2 space・100 桁・double quote |
-| Testing | Vitest / pytest（hermetic: `HF_HUB_OFFLINE=1`） | |
+| Testing | Vitest / pytest（hermetic: `HF_HUB_OFFLINE=1`） | 結合テストは 2 つの FastAPI を `127.0.0.1` の子プロセスで起動し、`@inngest/test` で Worker の実コードを通す（モデルとパーサはフェイク） |
 | Tooling | mise → uv / pnpm | 素のツールを直接叩かない |
 
 ## Key Decisions
@@ -29,7 +29,7 @@
 - **ToolOutput 必須（ローカルモデル）** — Ollama/MLX で構造化出力する際は `ToolOutput`（名前 `final_result`）。
   `response_format` とツールの併用は Ollama で HTTP 400。
 - **決定論ルールは LLM に委ねない** — `app/rules/engine.py`。
-- **HITL 台帳は Repository 越し** — 現状 `InMemoryAuditLedger`（ハッシュ連鎖、SoD、トークン単回消費）。
+- **HITL 台帳は Repository 越し** — 現状は InMemory 実装（ハッシュ連鎖）。SoD とトークン単回消費は `app/hitl/approvals.py` が強制する。
 - **認可入力は RequestContext** — `tenant_id` / `actor_id` / `roles`。SoD はリクエスト本文の自己申告ではなく
   context から判定する。開発ではヘッダー注入のスタブ。
 - **サプライチェーン防御** — pnpm の `minimumReleaseAge` / `blockExoticSubdeps` / `strictDepBuilds`、
@@ -46,7 +46,7 @@
   `packages/schemas` / `packages/config` は source-only（exports は `./src/*.ts`、typecheck は消費側で）。
 - **Env**: `.env.example` はプレースホルダのみ。実値は `.env`（commit しない）。
 - **Commands**: `mise run <task>` を優先。次点で `uv run --directory services/<svc>` / `pnpm exec`。
-- **Gate command**: `mise run ci`（lint:ts, lint:py, test:ts, test:py, test:scripts, guard:policy）。専用の `gate` タスクは未定義。
+- **Gate command**: `mise run gate`（lint:ts, lint:py, test:ts, test:py, test:scripts, guard:policy, contracts:check, test:integration）。`mise run ci` は別名。
 - **Preflight command**: none（`mise run dev:infra` は手動確認用の依存サービス起動）。
 - **Git**: PR は merge commit（squash / rebase 禁止。gitleaks 指紋がコミット SHA に紐づくため）。
 
