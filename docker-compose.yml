@@ -70,6 +70,9 @@ services:
       - "127.0.0.1:8288:8288"
       - "127.0.0.1:8289:8289"
     command: ["inngest", "dev", "--no-discovery"]
+    environment:
+      # Stops the Dev Server from calling inn.gs (no data leaves the machine).
+      DO_NOT_TRACK: "1"
     mem_limit: 256m
 
 volumes:

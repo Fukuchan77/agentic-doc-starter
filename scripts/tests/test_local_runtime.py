@@ -50,6 +50,8 @@ def test_docker_compose_has_inngest_loopback_ports_and_memory_budget() -> None:
     assert inngest["command"] == ["inngest", "dev", "--no-discovery"]
     assert "127.0.0.1:8288:8288" in inngest["ports"]
     assert "127.0.0.1:8289:8289" in inngest["ports"]
+    # The Dev Server calls inn.gs unless told not to; nothing may leave the machine.
+    assert inngest["environment"]["DO_NOT_TRACK"] == "1"
 
     expected_limits = {
         "postgres": 512.0,

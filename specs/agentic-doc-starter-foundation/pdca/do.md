@@ -281,3 +281,13 @@
     - `inngest/inngest:v1.60.0`（`--no-discovery`、ループバックのみ、`256m`）を追加し Postgres を `512m` へ縮小（4 サービス合計 `1344 MiB`）。`.env.example` に必須キーを追加し、`.gitleaks.toml` に `# Reason:` コメントを追加、`mlx-serve.sh` の macOS 15 / Apple Silicon 検査と `uv.lock` 隔離を `test_local_runtime.py`（6 passed）で検証
 - 統合ゲート: `mise run ci` 終了コード 0（`guard:policy` OK 73 files + origin-policy、`lint:ts` Biome 43 files + TS7 typecheck、`lint:py` Ruff + Pyright strict 0 errors、`test:ts` config 7 + schemas 10 + service-clients 17 = 34 passed、`test:py` `services/api` 295 passed / 98.79%・`services/doc` 160 passed / 98.06%、`test:scripts` 209 passed）
 - 備考: Codex クロスファミリーレビューは次ステップで別途実行可能な状態で出荷（`spec.json` の `wave:5` チェックポイントへ遷移）
+
+### [2026-12-31 20:30] Wave 5 レビュー指摘の修正
+
+- CI の scripts ジョブに `services/doc` の同期を追加した（`test_local_runtime.py` が `services/doc` の Python を使う）
+- 登録済みの `job_id` の再登録を 422 にした。以前は別の起票者がジョブを上書きできた
+- Inngest Dev Server に `DO_NOT_TRACK=1` を渡し、`inn.gs` への接続を止めた
+- 判断済みのジョブを承認待ち一覧から除いた
+- Worker の `tsconfig.json` の型検査対象に `tests/**` を加えた
+- テストを先に追加して失敗を確認してから実装した（`services/api` 2 件、`scripts` 1 件）。型検査の対象は、型エラーのある仮のテストファイルで失敗することを確認した
+- Wave 5 の Codex クロスファミリーレビューは未実施

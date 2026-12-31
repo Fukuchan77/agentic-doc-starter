@@ -56,6 +56,8 @@ jobs:
       - uses: jdx/mise-action@v2
       - run: pnpm install --frozen-lockfile
       - run: uv sync --directory services/api --all-groups --locked
+      # test_local_runtime loads DocSettings with the doc service's own interpreter.
+      - run: uv sync --directory services/doc --all-groups --locked
       - run: uv run --directory services/api pytest --no-cov ../../scripts/tests
 
   contracts-and-policy:
