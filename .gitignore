@@ -405,3 +405,6 @@ mise.local.toml
 # Coding agent directories
 .claude/
 .serena/
+
+# Manual test results (they record the local machine's environment and failure output)
+manual-results/
