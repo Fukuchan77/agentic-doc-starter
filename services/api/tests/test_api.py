@@ -115,3 +115,89 @@ def test_analyze_rejects_amounts_that_are_not_decimal_strings(amount: object) ->
     client = TestClient(create_app())
     response = client.post("/api/v1/proposals/analyze", json=_analyze_payload(total_amount=amount))
     assert response.status_code == 422
+
+
+def test_error_response_model_fields() -> None:
+    from app.models.contracts import ErrorResponse, ValidationIssue
+
+    simple = ErrorResponse(code="JOB_NOT_FOUND", message="Job not found.")
+    assert simple.code == "JOB_NOT_FOUND"
+    assert simple.message == "Job not found."
+    assert simple.issues is None
+
+    with_issues = ErrorResponse(
+        code="VALIDATION_FAILED",
+        message="Request validation failed.",
+        issues=[ValidationIssue(loc=["body", "total_amount"], msg="Invalid", type="value_error")],
+    )
+    assert with_issues.issues is not None
+    assert len(with_issues.issues) == 1
+
+
+def test_domain_error_returns_structured_status_and_body() -> None:
+    from app.errors import DomainError
+
+    app = create_app()
+
+    @app.get("/_test/domain-error")
+    def trigger_domain_error() -> None:
+        raise DomainError(code="JOB_NOT_FOUND", status=404, message="Job was not found.")
+
+    client = TestClient(app)
+    response = client.get("/_test/domain-error")
+    assert response.status_code == 404
+    assert response.json() == {"code": "JOB_NOT_FOUND", "message": "Job was not found."}
+    assert response.headers.get("cache-control") == "no-store"
+
+
+def test_validation_error_returns_issues_without_input_values() -> None:
+    client = TestClient(create_app())
+    secret_bad_value = "secret-bad-input-value-999"
+    response = client.post(
+        "/api/v1/proposals/analyze",
+        json=_analyze_payload(total_amount=secret_bad_value),
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == "VALIDATION_FAILED"
+    assert isinstance(body["message"], str)
+    assert isinstance(body["issues"], list)
+    assert len(body["issues"]) >= 1
+    first_issue = body["issues"][0]
+    assert "loc" in first_issue
+    assert "msg" in first_issue
+    assert "input" not in first_issue
+    assert secret_bad_value not in response.text
+    assert response.headers.get("cache-control") == "no-store"
+
+
+def test_unexpected_exception_returns_fixed_500_without_internals() -> None:
+    app = create_app()
+
+    @app.get("/_test/crash")
+    def trigger_crash() -> None:
+        msg = "sensitive db password at /internal/secret/path.py"
+        raise RuntimeError(msg)
+
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.get("/_test/crash")
+    assert response.status_code == 500
+    assert response.json() == {
+        "code": "INTERNAL_ERROR",
+        "message": "Internal server error.",
+    }
+    assert "sensitive db password" not in response.text
+    assert "/internal/secret/path.py" not in response.text
+    assert "Traceback" not in response.text
+    assert response.headers.get("cache-control") == "no-store"
+
+
+def test_cache_control_no_store_on_200_and_404() -> None:
+    client = TestClient(create_app())
+    ok_res = client.get("/health")
+    assert ok_res.status_code == 200
+    assert ok_res.headers.get("cache-control") == "no-store"
+
+    not_found_res = client.get("/api/v1/does-not-exist")
+    assert not_found_res.status_code == 404
+    assert not_found_res.headers.get("cache-control") == "no-store"

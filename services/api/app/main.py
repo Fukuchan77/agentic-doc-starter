@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 
 from app.config.settings import Settings, get_settings
+from app.errors import register_error_handlers
 from app.hitl.ledger import InMemoryAuditLedger, SeparationOfDutiesError, TokenReplayError
 from app.models.contracts import (
     AnalyzeDocumentRequest,
     ApprovalDecisionRequest,
     ApprovalDecisionResponse,
     DocumentProposal,
+    ErrorResponse,
 )
 from app.rules.engine import evaluate_document_rules
 
@@ -30,7 +33,22 @@ def create_app() -> FastAPI:
         title="agentic-doc-starter Agent API",
         version="0.1.0",
         description="Pydantic AI inference, deterministic validation, and HITL audit API.",
+        responses={
+            422: {"model": ErrorResponse},
+            500: {"model": ErrorResponse},
+        },
     )
+
+    @application.middleware("http")
+    async def add_no_store_header(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    register_error_handlers(application)
 
     @application.get("/health")
     def health() -> dict[str, str]:

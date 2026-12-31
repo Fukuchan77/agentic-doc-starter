@@ -38,6 +38,26 @@ MoneyStr = Annotated[
 ]
 
 
+class ValidationIssue(BaseModel):
+    """Sanitized validation error entry with field location and reason only."""
+
+    model_config = ConfigDict(frozen=True)
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class ErrorResponse(BaseModel):
+    """Structured HTTP error response returned by Agent API."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    message: str
+    issues: list[ValidationIssue] | None = None
+
+
 class EvidenceBoundingBox(BaseModel):
     """Normalized coordinate box extracted by Docling for document highlighting."""
 
