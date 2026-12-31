@@ -1,4 +1,5 @@
 """Tests for scripts/check-allowlist-sync.py."""
+# ruff: noqa: S101, S603, D103
 
 from __future__ import annotations
 
@@ -6,6 +7,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "check-allowlist-sync.py"
@@ -81,3 +84,20 @@ def test_cloud_embeddings_exist_in_both_ts_and_doc_service() -> None:
     for spec in ("azure:text-embedding-3-large", "cohere:embed-v4"):
         assert spec in ts_text
         assert spec in doc_text
+
+
+@pytest.mark.parametrize(
+    "commented_out",
+    ['/* "google:gemini-pro", */', '// "google:gemini-pro",', '/*\n  "google:gemini-pro",\n  */'],
+)
+def test_commented_out_ts_model_is_reported_as_drift(tmp_path: Path, commented_out: str) -> None:
+    root = _copy_allowlist_tree(tmp_path)
+    ts_file = root / "packages/config/src/model-allowlist.ts"
+    text = ts_file.read_text(encoding="utf-8")
+    assert '"google:gemini-pro",' in text
+    ts_file.write_text(text.replace('"google:gemini-pro",', commented_out), encoding="utf-8")
+
+    result = _run_sync(root)
+
+    assert result.returncode == 1
+    assert "google:gemini-pro" in result.stderr
