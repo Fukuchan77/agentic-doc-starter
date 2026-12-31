@@ -291,3 +291,15 @@
 - Worker の `tsconfig.json` の型検査対象に `tests/**` を加えた
 - テストを先に追加して失敗を確認してから実装した（`services/api` 2 件、`scripts` 1 件）。型検査の対象は、型エラーのある仮のテストファイルで失敗することを確認した
 - Wave 5 の Codex クロスファミリーレビューは未実施
+
+### [2026-12-31 20:42] Wave 6（5.3・6.3・7.1・7.2・9.2）実装・出荷判定: GO
+
+- タスク別証跡:
+  - **Task 5.3**（`services/api/app/jobs/routes.py`・`app/dependencies.py`・`app/main.py`・`tests/test_jobs.py`）: 登録（201/200 冪等性）・配信済み記録（本人限定 204/404）・状態照会（トークン非出力）・状態更新（`completed` 拒否、`failed` 詳細必須、`rejected` 台帳必須）・`commit`（提案・承認台帳必須、冪等 `created`）を実装
+  - **Task 6.3**（`services/api/app/proposals/service.py`・`app/proposals/routes.py`・`tests/test_api.py`）: ジョブ存在/状態照合、申告金額の `Decimal` 比較、提案キャッシュ（LLM 呼び出し 1 回）、43 文字の単回承認トークン発行（応答・ログ非出力）を実装。`PydanticAiDocumentAnalyzer` は遅延生成とし、`export_contracts` で LLM クライアントを構築しない
+  - **Task 7.1**（`services/api/app/hitl/approvals.py`・`tests/test_approvals.py`）: ジョブロック内での判定順（404 → SoD 403 → 再利用/判断済み 409 → 非承認待ち 409 → 不正トークン 403 → 台帳追記+決定記録）、`hmac.compare_digest`、`threading.Event` による同時競合・期限切れ排他、`pending(ctx)` のテナント絞り込みと `is_own_job` を実装
+  - **Task 7.2**（`services/api/app/hitl/routes.py`・`app/hitl/ledger.py`・`app/models/contracts.py`・`tests/test_api.py`・`tests/test_auth.py`・`tests/test_contracts_export.py`）: 旧 `InMemoryAuditLedger` / `SeparationOfDutiesError` / `TokenReplayError` / `get_ledger` を削除し、`ApprovalDecisionRequest` から `requester_id`/`approver_id` を除去して `extra="forbid"` を設定。承認待ち一覧と台帳照会（全体整合性つき、トークン非出力）を実装
+  - **Task 9.2**（`packages/schemas/src/generated/`・`tests/contract-drift.spec.ts`・`tests/sse-contract.spec.ts`）: `.gitkeep` を削除し、`scripts/sync-contracts.sh` の 2 回連続実行で決定性を確認。スナップショット不在時の失敗、主要 6 パス、金額 `string` 型、TS `6.0.3` 固定、SSE 4 種イベントのキー集合一致を検査
+- 自動修復（機械的）: `services/api/tests/test_auth.py` を `ruff format` で整形（`mise run ci` 再実行で全項目グリーン）
+- 統合ゲート: `mise run ci` 終了コード 0（`guard:policy` OK 78 files + origin-policy、`lint:ts` Biome 44 files + TS7 typecheck、`lint:py` Ruff + Pyright strict 0 errors、`test:ts` config 7 + schemas 12 + service-clients 17 = 36 passed、`test:py` `services/api` 313 passed / 98.56%・`services/doc` 160 passed / 98.06%、`test:scripts` 209 passed）
+- spec ポインタ検査: 変更ファイルに `REQ-` / `DES-` / `specs/` / `Requirement N.N` の参照なし（0 件）
