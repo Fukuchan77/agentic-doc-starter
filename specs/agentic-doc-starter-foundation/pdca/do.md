@@ -800,3 +800,10 @@
 - 先にテストを書いて失敗を確認し、そのあと直した
 - 壊し方 4 通りをすべて検出した: `uv audit` の失敗で止める、`pip-audit` の失敗を隠す、`forbid-model-ids.sh` の失敗で止める → `test_workflows.py::test_audit_steps_run_every_check_before_failing`。Gitleaks の実行条件を外す → `test_workflows.py::test_security_daily_and_prerelease_workflows`
 - GitHub 上ではまだ実行していない
+
+### [2026-12-31] 出荷後の修正への Codex レビューと対応
+
+レポート: `.sdd/reviews/agentic-doc-starter-foundation-ship-w9-{api,ci}-codex.md`。成立した CRITICAL・HIGH はない。成立した 2 件を直した（先にテストを書いて失敗を確認し、そのあと実装した）。
+
+- **409 が契約にない**: 409 を返す 5 つのルート（登録、状態更新、commit、分析、判断）に 409 と `ErrorResponse` を宣言し、契約と TypeScript の型を再生成した。応答の動作は変わらない。登録の宣言を外すと `test_contracts_export.py::test_openapi_declares_409_exactly_where_a_conflict_is_returned` が失敗する
+- **`uv sync` の失敗で監査が飛ばされる**: 失敗しても `uv audit` と `pip-audit` を試し、最後にステップを失敗させる。元に戻すと `test_workflows.py::test_audit_steps_run_every_check_before_failing` が失敗する
