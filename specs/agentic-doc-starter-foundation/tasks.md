@@ -91,7 +91,7 @@ _Traces:_ REQ-004, REQ-005, REQ-008, DES-C6
   _Traces:_ REQ-004, REQ-005, REQ-008, DES-C6
   _Done when:_ `MoneyStr` は文字列 `"128500.00"` → 出力 `"128500.00"`、`"0"` → `"0"`、`"-12.5"` → `"-12.5"` を受理し、JSON 数値 `128500`、`"1e3"`、`"1,000"`、`""`、`" 1"`、`"1."` を 422 で拒否し、`Decimal("1E+3")` の JSON 出力は `"1000"`（指数表記なし）; OpenAPI 上の金額項目は `{"type":"string","pattern":"^-?\\d+(\\.\\d+)?$"}`; `ApprovalDecisionRequest` の `approval_token` は `min_length=16`、`comment` は `max_length=1000`（任意）で、`requester_id`・`approver_id` の削除と拡張フィールドの拒否は、旧エンドポイントを置き換える 7.2 で行う; `SseEventUnion` は `step_started`・`approval_required`・`completed`・`failed` の 4 種で、`failed` は `job_id`・`code`・`message`・`timestamp` を持つ; `JobStatus` は `queued`/`parsing`/`analyzing`/`awaiting_approval`/`completed`/`rejected`/`expired`/`failed`、`FailureCode` は `DOCUMENT_HASH_MISMATCH`/`EVIDENCE_UNAVAILABLE`/`DOCUMENT_TEXT_TOO_LONG`/`DOCUMENT_PARSE_FAILED`/`DOCUMENT_UNAVAILABLE`/`ANALYSIS_REJECTED`/`LEDGER_ENTRY_MISSING`/`STEP_RETRIES_EXHAUSTED`、`ErrorCode` は plan「列挙」の 13 値; `JobFailure.message` は `max_length=500`、`Idempotency-Key` は `^[A-Za-z0-9_-]{8,128}$`、`DocumentProposal.summary` は `max_length=200`; `mise run contracts:gen` の差分を同じ変更に含め、再実行しても差分が出ない
   _Prove:_ 数値入力の拒否 → `MoneyStr` が `int`・`float` を受理するようにする; 指数・桁区切りの拒否 → 正規表現を `.*` に緩める; 指数表記なしの出力 → `format(v, "f")` を `str(v)` に変える; requester/approver の削除 → deferred to 7.2; 拡張フィールド拒否 → deferred to 7.2; トークン 16 文字 → `min_length` を 1 に変える; コメント 1000 文字 → `max_length` を 2000 に変える; `failed` イベント → union から除く; 列挙の値集合 → 値を 1 つ欠かす; 失敗メッセージ 500 文字 → `max_length` を削除する; 冪等キー形式 → パターンを削除する
-- [ ] 3.2 契約出力を決定的にする（環境変数に依存しない固定設定で `create_app` を組み立てる）
+- [x] 3.2 契約出力を決定的にする（環境変数に依存しない固定設定で `create_app` を組み立てる）
   _Boundary:_ `services/api/app/export_contracts.py`, `services/api/tests/test_contracts_export.py`
   _Depends:_ 3.1, 2.3
   _Requirements:_ 8.1, 8.2, 8.9
@@ -146,7 +146,7 @@ _Traces:_ REQ-001, REQ-002, REQ-004, DES-C2
   _Traces:_ REQ-001, REQ-002, DES-C2
   _Done when:_ 許可される遷移は `queued→parsing`、`parsing→analyzing`、`analyzing→awaiting_approval`、`awaiting_approval→completed`、`awaiting_approval→rejected`、`awaiting_approval→expired`、および終端以外の 4 状態（`queued`/`parsing`/`analyzing`/`awaiting_approval`）から `failed` のみ; 終端 4 状態（`completed`/`rejected`/`expired`/`failed`）への同じ状態の再設定は冪等に成功（変更なし）; 上記以外（例 `queued→completed`、承認を飛ばす `analyzing→completed`、`completed→failed`、`parsing→queued`、`rejected→completed`）は `INVALID_STATUS_TRANSITION`（409）; 判定関数は 8×8 の全組み合わせで表と一致する
   _Prove:_ 許可遷移 → 表から 1 行を欠かす; 終端の冪等 → 同一状態の再設定を拒否する; 不正遷移の 409 → 未知の遷移を許可する; 承認を飛ばす遷移の拒否 → `analyzing→completed` を許可に加える; 終端からの離脱 → `completed→failed` を許可に加える; 全組み合わせ → `awaiting_approval→completed` を `analyzing→awaiting_approval` と取り違える
-- [ ] 5.2 ジョブのリポジトリ（Protocol と InMemory 実装）を実装する（登録・冪等キー・テナント絞り込み・状態遷移・提案とトークンの保持・判断の記録・commit の高々 1 回）
+- [x] 5.2 ジョブのリポジトリ（Protocol と InMemory 実装）を実装する（登録・冪等キー・テナント絞り込み・状態遷移・提案とトークンの保持・判断の記録・commit の高々 1 回）
   _Boundary:_ `services/api/app/jobs/repository.py`, `services/api/tests/test_jobs.py`
   _Depends:_ 5.1, 4.2, 2.3
   _Requirements:_ 1.5, 1.10, 2.14, 4.11
@@ -348,7 +348,7 @@ _Depends:_ 9, 10
 _Requirements:_ 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 2.11, 2.12, 2.13, 2.14, 2.15, 5.8
 _Traces:_ REQ-002, REQ-005, DES-C16
 
-- [ ] 11.1 Worker の依存・テスト設定と Inngest v4 のクライアント・イベント定義を整える
+- [x] 11.1 Worker の依存・テスト設定と Inngest v4 のクライアント・イベント定義を整える
   _Boundary:_ `apps/worker/package.json`, `apps/worker/tsconfig.json`, `apps/worker/vitest.config.ts`, `apps/worker/src/inngest.ts`, `apps/worker/src/start.ts`, `pnpm-lock.yaml`
   _Depends:_ 9.1, 10.1
   _Requirements:_ 2.1
@@ -495,7 +495,7 @@ _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015
   _Traces:_ REQ-010, DES-C14
   _Done when:_ `--root <dir>` の一時ディレクトリで、`.env.example`・`docker-compose.yml`・`mise.toml`・`scripts/mlx-serve.sh`・`packages/config/src/model-allowlist.ts`・`services/api/app/config/settings.py`・`services/doc/app/config.py` のいずれかの非コメント行に `qwen`、`deepseek`、`glm-`、`bge-`、`kimi`、`yi-` を置くと終了コード 1（ファイルと行番号とトークンを出力）、コメント行（`#`・`//`・`*` 始まり）だけなら 0; `services/api/uv.lock` と `services/doc/uv.lock`（および `services/*/uv.lock` の任意のもの）に `name = "rapidocr"`、`rapidocr-onnxruntime`、`paddleocr`、`paddlepaddle` の各パッケージ（直接でも推移的でも）があると終了コード 1、無ければ 0; `services/doc/app/**/*.py` に `OcrAutoOptions`、`kind="auto"`、`ocr_options=None` 相当の自動選択の指定があると終了コード 1; `scripts/mlx-serve.sh` の vllm-mlx の既定ツールパーサ名（現在 `qwen3_coder`）を、禁止トークンを含まない granite 用の名前に変える（vllm-mlx に使える名前が無ければ、名前を残して理由つきの除外にし、16.3 で `.sdd/security/reviewed-decisions.md` に記録する旨を実装メモに書く）; 実リポジトリで終了コード 0; 除外が追加されている場合は、除外ごとにスクリプト内に理由のコメントがある
   _Prove:_ 禁止トークン → トークン一覧から 1 語（`kimi`）を外す; コメント行の免除 → 免除を外す（コメント行のテストが赤になる）; 対象ファイル → `docker-compose.yml` を対象から外す; 実リポジトリの合格 → パーサ名を `qwen3_coder` に戻す; 禁止 OCR パッケージ → 一覧から `paddleocr` を外す; 推移的依存 → 直接依存のみを見る; 全 `uv.lock` → `services/doc` のみ走査する; OCR 自動選択 → `OcrAutoOptions` の検査を外す; 除外の理由 → 理由なしの除外を許す検査を外す
-- [ ] 14.3 ローカル基盤を整える（Inngest Dev Server、メモリ上限、`.env.example`、MLX の起動条件、秘密情報検査の例外）
+- [x] 14.3 ローカル基盤を整える（Inngest Dev Server、メモリ上限、`.env.example`、MLX の起動条件、秘密情報検査の例外）
   _Boundary:_ `docker-compose.yml`, `.env.example`, `.gitleaks.toml`, `scripts/mlx-serve.sh`, `scripts/tests/test_local_runtime.py`
   _Depends:_ 14.2, 2.3, 8.1
   _Requirements:_ 9.9, 11.1, 11.2, 11.6, 11.7, 11.8, 13.7

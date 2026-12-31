@@ -266,3 +266,18 @@
 - 追加の指摘 4 件を修正した: Pydantic AI の更新確認（外部通信）の無効化、壊れた JSON の 401、`Content-Length` による受信前の 413、`.`・`..` を含むテナント ID の拒否
 - テストを先に追加して失敗を確認してから実装した（api 6 件、doc 2 件）。パーサ生成失敗が 500 のままであるテストは、実装前から成功する回帰防止
 - 検証: `services/api` 282 passed / 96.55%、`services/doc` 160 passed / 98.06%、`scripts` 203 passed、TS 34 passed、ポリシーと契約の差分なし。実サーバーで 150 MB の申告に 413 を返し、一時ファイルが作られないことを確認した。`mise run ci` は実行環境の制約（`api.osv.dev` に到達不可）のため、各段階を直接実行した
+
+### [2026-12-31 20:10] Wave 5（3.2・5.2・11.1・14.3）実装・出荷判定: GO
+
+- 方法: 4 つの独立タスク（`3.2`・`5.2`・`11.1`・`14.3`）を逐次実装（サンドボックスでリポジトリ外ワークツリー作成不可のため安全にフォールバック）
+- タスク別証跡:
+  - **Task 3.2**（`services/api/tests/test_contracts_export.py`、commit `575b2ea`）:
+    - OpenAPI 3.1・SSE 4 種イベント・バイト単位の決定性・`sort_keys`/`indent=2`/末尾改行 1 つ・`APP_ENV=production` / `ACCESS_GUARD` 未設定 / 別 `LLM_PROFILE_FAST` サブプロセスでの環境非依存性をテストで検証
+  - **Task 5.2**（`services/api/app/jobs/repository.py`・`services/api/tests/test_jobs.py`、commit `9817354`）:
+    - `JobRepository` Protocol と `InMemoryJobRepository`（冪等キー `(tenant_id, requester_id, idempotency_key)`、テナント分離、SHA-256 / Blob URI 検証、提案・トークンの初回固定、`repr` 非出力、`locked`/`transition`/`commit` 共有ロック、`awaiting_since` 固定、`expired` と判断の排他、高々 1 回の `commit`、`list_awaiting` 絞り込み）を実装・99% カバレッジ
+  - **Task 11.1**（`apps/worker/package.json`・`vitest.config.ts`・`src/inngest.ts`・`src/start.ts`・`pnpm-lock.yaml`、commit `1e7968d`）:
+    - `inngest` `4.28.1`、`@inngest/test` `1.0.0`、`@starter/service-clients` を導入し、`eventType()` 定義（スタブワークフロー除去）と `connect()` エントリポイント、unit/integration 分離 Vitest 設定（80% ブランチカバレッジ・`shuffle: true`）を整備
+  - **Task 14.3**（`docker-compose.yml`・`.env.example`・`.gitleaks.toml`・`scripts/tests/test_local_runtime.py`、commit `81f8a94`）:
+    - `inngest/inngest:v1.60.0`（`--no-discovery`、ループバックのみ、`256m`）を追加し Postgres を `512m` へ縮小（4 サービス合計 `1344 MiB`）。`.env.example` に必須キーを追加し、`.gitleaks.toml` に `# Reason:` コメントを追加、`mlx-serve.sh` の macOS 15 / Apple Silicon 検査と `uv.lock` 隔離を `test_local_runtime.py`（6 passed）で検証
+- 統合ゲート: `mise run ci` 終了コード 0（`guard:policy` OK 73 files + origin-policy、`lint:ts` Biome 43 files + TS7 typecheck、`lint:py` Ruff + Pyright strict 0 errors、`test:ts` config 7 + schemas 10 + service-clients 17 = 34 passed、`test:py` `services/api` 295 passed / 98.79%・`services/doc` 160 passed / 98.06%、`test:scripts` 209 passed）
+- 備考: Codex クロスファミリーレビューは次ステップで別途実行可能な状態で出荷（`spec.json` の `wave:5` チェックポイントへ遷移）
