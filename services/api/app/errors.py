@@ -77,9 +77,17 @@ def register_error_handlers(application: FastAPI) -> None:
 
     @application.exception_handler(RequestValidationError)
     async def handle_validation_error(
-        _request: Request,
+        request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
+        # FastAPI decodes the body before it runs dependencies, so a malformed body would
+        # otherwise answer an anonymous caller with 422 instead of 401.
+        if request.url.path.startswith("/api/v1/"):
+            try:
+                request.app.state.access_guard.authenticate(request.headers)
+            except DomainError as auth_error:
+                return await handle_domain_error(request, auth_error)
+
         body = ErrorResponse(
             code=ErrorCode.VALIDATION_FAILED,
             message="Request validation failed.",

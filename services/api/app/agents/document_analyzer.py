@@ -8,11 +8,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
 import anyio
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config.settings import LOCAL_PROVIDERS
 from app.llm.factory import (
+    INVALID_OUTPUT_ERRORS,
     LlmModel,
     StructuredAgent,
     build_tool_output_agent,
@@ -70,6 +70,8 @@ type AnalysisOutcome = LlmAssessment | AnalysisFailure
 def build_document_user_prompt(document_text: str) -> str:
     """Encode untrusted document text as a JSON string inside <document> delimiters."""
     encoded = json.dumps(document_text, ensure_ascii=False)
+    # Still valid JSON, and the document can no longer spell out the closing delimiter.
+    encoded = encoded.replace("<", "\\u003c").replace(">", "\\u003e")
     return f"<document>\n{encoded}\n</document>"
 
 
@@ -143,7 +145,7 @@ class PydanticAiDocumentAnalyzer:
                 reason="timeout",
                 detail="LLM analysis timed out.",
             )
-        except (UnexpectedModelBehavior, ValidationError) as exc:
+        except INVALID_OUTPUT_ERRORS as exc:
             logger.warning(
                 "Document analysis failed: reason=invalid_output exc_type=%s",
                 type(exc).__name__,

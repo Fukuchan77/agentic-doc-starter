@@ -259,3 +259,10 @@
   - `services/doc/app/main.py`: `_stage_and_parse()` 内の任意のパーサ例外を `DocumentParsingError` にラップして 422 `DOCUMENT_PARSE_FAILED` を返すよう統一し、`test_parse_errors.py` の 500 期待テストを 422 契約に合わせる
   - `services/api/app/agents/document_analyzer.py`: JSON エンコード後の `<` / `>` を `\u003c` / `\u003e` に置換して `</document>` 早期閉鎖を防止する
   - `services/api/app/agents/document_analyzer.py`・`app/llm/factory.py`: `UnexpectedModelBehavior` の判定を `factory.py` に閉じ込め、`pydantic_ai.exceptions` も Ruff の import 制限対象に加える
+
+### [2026-12-31 17:35] Wave 4 レビュー指摘の修正
+
+- 上の「後続対応」3 件を修正した: パーサの `parse()` の例外を 422 に統一、本文の `<`・`>` をエスケープ、SDK の例外型を `factory.py` に閉じ込めて `pydantic_ai.exceptions` を禁止対象に追加
+- 追加の指摘 4 件を修正した: Pydantic AI の更新確認（外部通信）の無効化、壊れた JSON の 401、`Content-Length` による受信前の 413、`.`・`..` を含むテナント ID の拒否
+- テストを先に追加して失敗を確認してから実装した（api 6 件、doc 2 件）。パーサ生成失敗が 500 のままであるテストは、実装前から成功する回帰防止
+- 検証: `services/api` 282 passed / 96.55%、`services/doc` 160 passed / 98.06%、`scripts` 203 passed、TS 34 passed、ポリシーと契約の差分なし。実サーバーで 150 MB の申告に 413 を返し、一時ファイルが作られないことを確認した。`mise run ci` は実行環境の制約（`api.osv.dev` に到達不可）のため、各段階を直接実行した

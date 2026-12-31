@@ -9,15 +9,24 @@ from __future__ import annotations
 
 from typing import Literal, Protocol
 
-from pydantic import BaseModel
+import pydantic_ai
+from pydantic import BaseModel, ValidationError
 from pydantic_ai import Agent, ToolOutput
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from app.config.settings import Settings
 
+# The first agent run prints a banner, which then checks info.pydantic.dev for new releases
+# once a day. This application must not send data outside, so switch both off.
+pydantic_ai.BANNER_ENABLED = False
+
 type LlmModel = Model
+
+# What an agent run raises when the model's output cannot be turned into the output type.
+INVALID_OUTPUT_ERRORS: tuple[type[Exception], ...] = (UnexpectedModelBehavior, ValidationError)
 
 
 class StructuredRunResult[TOutput: BaseModel](Protocol):

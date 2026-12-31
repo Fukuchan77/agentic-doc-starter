@@ -4,18 +4,25 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, cast
 
-from fastapi import Depends, FastAPI, File, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.config import DocSettings, get_doc_settings
-from app.errors import DocumentParseFailed, ErrorResponse, install_error_handlers
+from app.errors import (
+    DocumentParseFailed,
+    ErrorResponse,
+    UploadTooLarge,
+    install_error_handlers,
+)
 from app.parsing import DocumentParser, DocumentParsingError, ParsedChunk, ParsedDocument
 from app.runtime import DEFAULT_ACQUIRE_TIMEOUT_SECONDS, ParseLimiter, ParserProvider
 from app.uploads import (
+    MULTIPART_OVERHEAD_BYTES,
     check_content_matches,
     check_extension,
     read_bounded,
@@ -115,6 +122,24 @@ def create_app(overrides: DocAppOverrides | None = None) -> FastAPI:
     application.state.parser_provider = _resolve_parser_provider(settings, overrides)
     application.state.parse_limiter = _resolve_parse_limiter(settings, overrides)
 
+    @application.middleware("http")
+    async def reject_declared_oversize(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        # Refused before the multipart parser spools the body to disk. A request without
+        # Content-Length is still bounded by read_bounded, after it has been received.
+        declared = request.headers.get("content-length", "")
+        limit = settings.doc_max_upload_bytes + MULTIPART_OVERHEAD_BYTES
+        if declared.isdecimal() and int(declared) > limit:
+            error = UploadTooLarge()
+            body = ErrorResponse(code=error.code, message=error.message)
+            return JSONResponse(
+                status_code=error.status, content=body.model_dump(exclude_none=True)
+            )
+        return await call_next(request)
+
+    # Registered after the size check so that it wraps it and adds no-store to the 413.
     install_error_handlers(application)
 
     @application.get("/health")
@@ -140,7 +165,15 @@ def create_app(overrides: DocAppOverrides | None = None) -> FastAPI:
         def _stage_and_parse() -> ParsedDocument:
             parser = provider.get()
             with staged_file(raw_bytes, extension) as staged_path:
-                return parser.parse(staged_path)
+                # Only parse() blames the document. A parser that cannot be built or a file
+                # that cannot be staged is a server fault and stays a 500.
+                try:
+                    return parser.parse(staged_path)
+                except DocumentParsingError:
+                    raise
+                except Exception as exc:
+                    msg = "Parser raised an unexpected error."
+                    raise DocumentParsingError(msg) from exc
 
         try:
             parsed = await limiter.run(_stage_and_parse)
