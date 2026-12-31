@@ -72,7 +72,8 @@ _Traces:_ REQ-005, REQ-009, REQ-011, DES-C1, DES-C9, DES-C11
 
 - ローカル URL の `127.0.0.1` 検査はアクティブなローカルプロバイダ（`ollama`/`mlx`）に対してのみ実行するため、クラウドプロファイル（`azure:`・`anthropic:`・`google:`）は環境変数のみで受理される。
 - スキップ 0 フック（`pytest_sessionfinish`）の検証出力（一時 `@pytest.mark.skip` テスト配置時）: フックあり → 終了コード 1（`65 passed, 1 skipped in 0.51s`, `Total coverage: 86.17%`）、フック削除時 → 終了コード 0（`65 passed, 1 skipped in 0.49s`, `Total coverage: 86.17%`）。
-- 2.2 Starlette の `ServerErrorMiddleware` はユーザー定義 HTTP ミドルウェアの外側で動くため、想定外例外の 500 応答にも `headers={"Cache-Control": "no-store"}` を直接付与し、200・404・422・500 のすべてで `no-store` を保証した。
+- 2.2 想定外の例外は `create_app` の HTTP ミドルウェアで捕まえて 500 に変換する。`exception_handler(Exception)` は応答後に例外を再送出し、サーバーが例外の本文（リクエストの値やトークンを含み得る）をログに出すため使わない。ログは例外の型と発生箇所だけにする。
+- 2.2 フレームワークの 404・405 も `ErrorResponse` で返す（`NOT_FOUND`・`METHOD_NOT_ALLOWED`）。この 2 つはルーティングの失敗で、`ErrorCode` には含めない。
 
 ## 3. Agent API：契約モデルと契約出力
 
@@ -99,6 +100,7 @@ _Traces:_ REQ-004, REQ-005, REQ-008, DES-C6
 ### Implementation Notes
 
 - `MoneyStr` の `PlainSerializer(..., return_type=DecimalString)` 指定により、OpenAPI のリクエスト・レスポンス両スキーマが `{"type":"string","pattern":"^-?\\d+(\\.\\d+)?$"}` を出力する。
+- `MoneyStr` は整数部 15 桁・小数部 4 桁まで。桁数の上限を変えるときは Python と Zod の正規表現をそろえる（`contract-drift.spec.ts` が検査する）。
 - `ErrorCode.APPROVAL_TOKEN_REPLAYED` / `APPROVAL_TOKEN_INVALID` には Ruff Bandit `S105` の誤検知回避のため `# noqa: S105` を付与した。
 
 ## 4. Agent API：監査台帳
@@ -126,6 +128,7 @@ _Traces:_ REQ-006, REQ-007, DES-C5
 ### Implementation Notes
 
 - 4.1 `AuditEntry` は 8 項目のみの不変 dataclass（`slots=True`）とし、`compute_entry_hash` と `verify` を `app/hitl/chain.py` の純関数として分離した。
+- 4.1 `recorded_at` はハッシュの計算前に UTC へ変換し、タイムゾーンのない日時は `ValueError` にする。
 
 ## 5. Agent API：ジョブ状態と登録・照会
 
@@ -267,6 +270,7 @@ _Traces:_ REQ-003, REQ-009, REQ-011, DES-C7, DES-C8, DES-C9
 - 8.2 `UnsupportedFileType`・`ContentTypeMismatch`・`UploadTooLarge` は `app/errors.py`（`DomainError` サブクラス）に定義し `app/uploads.py` から再公開した。`read_bounded` は `limit + 1` バイト予算で読み取りループを制御する。
 - 8.3 `_Done when:_` の左下原点サンプル（595×842、`b=673.6, t=757.8`）は Docling の `BoundingBox.to_top_left_origin(842.0)` に照らすと `y0=(842-757.8)/842=0.1`、`y1=(842-673.6)/842=0.2` になる（`y1=0.8` は `b=168.4` に対応）。`test_grounding.py` で両方を検証している。
 - 8.4 `DoclingDocumentParser` を `DocumentConverter.convert` + `HybridChunker.chunk` + `evidence_from_chunk` に統一し、`ParsedDocument`/`ParsedChunk` で正規化座標を返すようにした。`CHUNK_STRATEGY` は `hybrid` に固定。
+- 8.4 Docling は一部のページの失敗では例外を出さず `PARTIAL_SUCCESS` を返すので、`SUCCESS` 以外は `DocumentParsingError` にする。
 
 ## 9. 契約（Zod・生成物）と共有設定
 
@@ -301,6 +305,7 @@ _Traces:_ REQ-008, REQ-009, DES-C6, DES-C12, DES-C14
 
 - 9.1 `JobApprovalDecidedEventSchema` から `approvalToken` を外し、`JobProgressEventSchema` を snake_case の 4 イベントに揃えた。
 - 9.3 `scripts/check-allowlist-sync.py` は TS 配列と Python `frozenset`（AST 解析で定数参照を解決）を比較し、モデル名と所属ファイルを報告する。
+- 9.3 `APP_ENV` は必須（`local` 専用機能が設定漏れで有効にならないように）。`INNGEST_DEV` は `0`・`1`・未設定だけを受理する。同期検査はコメント内のモデルを数えず、TypeScript 側の配列が空なら失敗する。
 
 ## 10. service-clients（HTTP・Blob）
 
@@ -518,6 +523,7 @@ _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015
 - 14.1 モデル SDK の import を Ruff `TID251` と Biome `noRestrictedImports` で `factory.py` と `registry.ts` に限定し、`scripts/tests/test_model_entry_points.py` で検証する。モデル SDK の依存を追加するときは、この一覧にも加える。
 - 14.2 `mlx-serve.sh` はサーバーへの追加引数を受け付けない（`--mode` などの省略形や後勝ちの `--host` で、検証済みのモデルと `127.0.0.1` を上書きできたため）。`mlx_lm.server` はリクエスト本文の `model` で指定されたモデルも読み込むので、サーバー側では許可リストを強制できない。照合は呼び出し側の `factory.py` が行う。16.2 の既知の制限に記載する。
 - 14.4・14.5 `scripts/tests` は前倒しで `mise run ci` と `ci.yml`（`scripts-tests`）に追加済み。
+- 14.4・14.5 Ruff の対象に `scripts/` を加えた（`lint:py` と `ci.yml`）。
 - 14.2 `vllm-mlx` が `--tool-call-parser granite` をサポートするため、`scripts/mlx-serve.sh` の既定パーサ名を `qwen3_coder` から `granite` に変更し、除外なしでオリジン検査を通した。また、ハードコードされたモデル既定値と位置引数/`--model` 上書きを削除し、`MLX_MODEL_NAME` または `LLM_PROFILE_FAST`（`mlx:` プレフィックス）から得たモデル名を `services/api` の `Settings.validate_model_allowlist` / `ALLOWED_CHAT_MODELS` で起動前に検証するようにした。
 
 ## 15. 手動実行用テスト（Ollama/MLX・Playwright・非機能計測）

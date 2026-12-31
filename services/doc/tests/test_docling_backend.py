@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from docling.datamodel.base_models import InputFormat
+import pytest
+from docling.datamodel.base_models import ConversionStatus, InputFormat
 from docling.datamodel.pipeline_options import (
     OcrAutoOptions,
     OcrMacOptions,
@@ -20,6 +21,7 @@ from pptx.util import Inches
 from app.config import EMBEDDING_TOKENIZERS, DocSettings
 from app.parsing import (
     DoclingDocumentParser,
+    DocumentParsingError,
     ParsedDocument,
     build_chunker,
     build_document_converter,
@@ -28,7 +30,7 @@ from app.parsing import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
+    from docling.datamodel.document import ConversionResult
 
 
 def _count_whitespace_tokens(text: str) -> int:
@@ -175,3 +177,23 @@ def test_chunks_respect_chunk_max_tokens_with_fake_tokenizer(tmp_path: Path) -> 
     assert len(parsed.chunks) >= 2
     for chunk in parsed.chunks:
         assert tok.count_tokens(chunk.text) <= settings.chunk_max_tokens
+
+
+def test_partially_converted_document_is_a_parsing_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A document with failed pages must not be returned as if it were complete."""
+    settings = DocSettings()
+    converter = build_document_converter(settings)
+    pptx_path = _create_pptx(tmp_path / "partial.pptx")
+    conversion = converter.convert(pptx_path)
+    conversion.status = ConversionStatus.PARTIAL_SUCCESS
+
+    def return_partial(_path: Path) -> ConversionResult:
+        return conversion
+
+    monkeypatch.setattr(converter, "convert", return_partial)
+    chunker = build_chunker(settings, tokenizer=_WhitespaceTokenizer(max_tokens=128))
+
+    with pytest.raises(DocumentParsingError, match="PARTIAL_SUCCESS"):
+        DoclingDocumentParser(converter=converter, chunker=chunker).parse(pptx_path)

@@ -35,10 +35,18 @@ describe("parseRuntimeEnv", () => {
       "DOC_SERVICE_BASE_URL",
       "AZURE_STORAGE_CONNECTION_STRING",
       "INNGEST_BASE_URL",
+      "APP_ENV",
     ]) {
       const { [key]: _removed, ...incomplete } = VALID_ENV;
       expect(() => parseRuntimeEnv(incomplete)).toThrow();
     }
+  });
+
+  it("accepts only 0, 1, or no value for INNGEST_DEV", () => {
+    const { INNGEST_DEV: _removed, ...withoutDev } = VALID_ENV;
+    expect(parseRuntimeEnv(withoutDev).INNGEST_DEV).toBeUndefined();
+    expect(parseRuntimeEnv({ ...VALID_ENV, INNGEST_DEV: "0" }).INNGEST_DEV).toBe("0");
+    expect(() => parseRuntimeEnv({ ...VALID_ENV, INNGEST_DEV: "not-a-mode" })).toThrow();
   });
 
   it("rejects invalid URLs", () => {

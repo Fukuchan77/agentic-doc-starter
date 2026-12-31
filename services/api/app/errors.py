@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import logging
+import traceback
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 from app.models.contracts import ErrorResponse, ValidationIssue
 from app.models.jobs import ErrorCode
@@ -45,8 +48,24 @@ def _to_validation_issues(exc: RequestValidationError) -> list[ValidationIssue]:
     return issues
 
 
+def unexpected_error_response(exc: Exception) -> JSONResponse:
+    """Log an unexpected exception without its message and return a fixed 500 response.
+
+    Exception messages can quote request values, including approval tokens, so only the
+    exception type and code locations are logged.
+    """
+    frames = traceback.extract_tb(exc.__traceback__)
+    logger.error(
+        "Unhandled %s while processing request at %s",
+        type(exc).__name__,
+        " > ".join(f"{frame.filename}:{frame.lineno}" for frame in frames),
+    )
+    body = ErrorResponse(code=ErrorCode.INTERNAL_ERROR, message="Internal server error.")
+    return JSONResponse(status_code=500, content=body.model_dump(exclude_none=True))
+
+
 def register_error_handlers(application: FastAPI) -> None:
-    """Register structured handlers for domain, validation, and unexpected errors."""
+    """Register structured handlers for domain, validation, and framework HTTP errors."""
 
     @application.exception_handler(DomainError)
     async def handle_domain_error(_request: Request, exc: DomainError) -> JSONResponse:
@@ -71,16 +90,13 @@ def register_error_handlers(application: FastAPI) -> None:
             content=body.model_dump(exclude_none=True),
         )
 
-    @application.exception_handler(Exception)
-    async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("Unhandled exception while processing request", exc_info=exc)
-        body = ErrorResponse(
-            code=ErrorCode.INTERNAL_ERROR,
-            message="Internal server error.",
-        )
-        # ServerErrorMiddleware sits outside user HTTP middleware, so set no-store directly.
+    @application.exception_handler(HTTPException)
+    async def handle_http_exception(_request: Request, exc: HTTPException) -> JSONResponse:
+        # Raised by the framework (unknown path, wrong method); domain code uses DomainError.
+        status = HTTPStatus(exc.status_code)
+        body = ErrorResponse(code=status.name, message=status.phrase)
         return JSONResponse(
-            status_code=500,
+            status_code=exc.status_code,
             content=body.model_dump(exclude_none=True),
-            headers={"Cache-Control": "no-store"},
+            headers=exc.headers,
         )

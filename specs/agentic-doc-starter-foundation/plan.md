@@ -253,14 +253,14 @@ stateDiagram-v2
   - `AuditLedgerRepository` Protocol: `append(draft: LedgerDraft) -> AuditLedgerEntry`、`entries_for_job(tenant_id, job_id) -> tuple[AuditLedgerEntry, ...]`、`all_entries() -> tuple[AuditLedgerEntry, ...]`。更新・削除・並べ替えのメソッドは持たない
   - `InMemoryAuditLedgerRepository`（`append` 内で直前ハッシュの読み取りと追加を `threading.Lock` で直列化）
   - エンドポイント: `GET /api/v1/jobs/{job_id}/ledger`（`approver` または `workflow`）
-- **Owns**: 正規化 JSON（`sort_keys=True`、`separators=(",", ":")`、`recorded_at` は UTC の ISO 8601）、先頭の `prev_hash = "0" * 64`、`IntegrityReport { valid, entry_count, first_invalid_index }`。
+- **Owns**: 正規化 JSON（`sort_keys=True`、`separators=(",", ":")`、`recorded_at` は UTC に変換した ISO 8601。タイムゾーンのない日時は拒否）、先頭の `prev_hash = "0" * 64`、`IntegrityReport { valid, entry_count, first_invalid_index }`。
 - **Does NOT own**: SoD とトークン（C4。既存 `InMemoryAuditLedger.record_decision` の SoD とトークン検査は C4 に移す）、永続化（次 spec）。
 - **Requirements**: 6.1, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.9
 
 ### C6. Contract Exporter と契約モデル（services/api `app/models/`、`app/export_contracts.py`）
 
 - **Responsibility**: Pydantic モデルとルートから OpenAPI 3.1 と SSE JSON Schema を決定的に出力する。
-- **Public interface**: `export_contracts(openapi_out, sse_out)`（既存）、`MoneyStr`（入力は `^-?\d+(\.\d+)?$` の文字列のみ受理し、JSON Schema は `{"type": "string", "pattern": ...}`、出力は指数表記なしの文字列）、`ErrorResponse`、`SseEventUnion`（`failed` を追加して 4 種）、各エンドポイントの要求・応答モデル。
+- **Public interface**: `export_contracts(openapi_out, sse_out)`（既存）、`MoneyStr`（入力は `^-?[0-9]{1,15}(\.[0-9]{1,4})?$` の文字列のみ受理し（`Decimal` の加算は 28 桁で丸められるため、桁数を制限して検算を厳密に保つ）、JSON Schema は `{"type": "string", "pattern": ...}`、出力は指数表記なしの文字列）、`ErrorResponse`、`SseEventUnion`（`failed` を追加して 4 種）、各エンドポイントの要求・応答モデル。
 - **Owns**: 契約の SSOT。スナップショットの書式（`sort_keys`、`indent=2`、末尾改行）。
 - **Does NOT own**: TS 型生成（C12 の `sync-contracts.sh`）、SSE の配信（次 spec）。
 - **Requirements**: 4.10, 8.1, 8.2, 8.4, 8.8, 8.9
@@ -281,6 +281,7 @@ stateDiagram-v2
   - `DocumentParser` Protocol（変更）: `parse(path: Path) -> ParsedDocument`。`ParsedDocument { chunks: list[ParsedChunk] }`、`ParsedChunk { node_id, text, evidence: list[EvidenceBox] }`
   - `DoclingDocumentParser(converter, chunker)`: 既存の Reader + NodeParser を使い、`grounding.evidence_from_chunk(node_metadata, page_sizes)` で座標を作る
   - `grounding.evidence_from_chunk(meta: Mapping[str, object], page_sizes: Mapping[int, PageSize]) -> list[EvidenceBox]`: `doc_items[].prov[]` を左上原点に揃え、ページ寸法で割り、0〜1 に丸める。抜粋はチャンク本文の先頭 500 文字。寸法や座標がない項目は捨てる
+  - Docling の変換結果が `SUCCESS` でなければ（一部のページだけ失敗した `PARTIAL_SUCCESS` を含む）解析の失敗として扱う
   - `ParserProvider`: アプリ単位で `DocumentConverter` を 1 度だけ作る（`app.state` に保持。`global` は使わない）
   - `ParseLimiter`: `anyio.CapacityLimiter(doc_max_concurrency)` を使い、解析を `anyio.to_thread.run_sync(..., limiter=...)` で実行する
 - **Owns**: OCR の固定（`TesseractCliOcrOptions` / `OcrMacOptions` のみ）、許可形式、トークナイザの選択（Embedding モデルと同じもの）。
@@ -311,7 +312,7 @@ stateDiagram-v2
 ### C11. API Error Envelope（services/api `app/errors.py`、services/doc `app/errors.py`）
 
 - **Responsibility**: 業務例外と検証エラーを `{"code", "message", "issues"?}` 形式の応答に変換する。
-- **Public interface**: `DomainError(code: str, status: int, message: str)`、`install_error_handlers(app)`（`DomainError` → `ErrorResponse`、`RequestValidationError` → 422 `VALIDATION_FAILED` と `issues`、想定外の例外 → 500 `INTERNAL_ERROR`。いずれも内部パス・スタックトレース・トークンを含めない）。
+- **Public interface**: `DomainError(code: str, status: int, message: str)`、`install_error_handlers(app)`（`DomainError` → `ErrorResponse`、`RequestValidationError` → 422 `VALIDATION_FAILED` と `issues`、フレームワークの 404・405 → `NOT_FOUND`・`METHOD_NOT_ALLOWED`、想定外の例外 → 500 `INTERNAL_ERROR`。想定外の例外はミドルウェアで捕まえ、例外の型と発生箇所だけをログに出す。例外ハンドラに任せると Starlette が再送出し、サーバーが例外の本文をログに出すため。いずれも内部パス・スタックトレース・トークンを含めない）。
 - **Owns**: エラーコードの一覧（Interfaces 参照）と応答形式。
 - **Does NOT own**: ロギング設定。
 - **Requirements**: 1.8, 3.6, 6.10
@@ -562,7 +563,8 @@ Document Service はテナントのデータを保存しないため、本 spec 
 | `LOCAL_RAM_PROFILE` | services/api, services/doc | `16gb` |
 | `OLLAMA_CONTEXT_LENGTH` | services/api（上限検査）、Ollama | `8192` |
 | `OLLAMA_MAX_LOADED_MODELS` | Ollama | `1` |
-| `INNGEST_DEV` / `INNGEST_BASE_URL` | apps/web, apps/worker | `1` / `http://127.0.0.1:8288` |
+| `INNGEST_DEV` / `INNGEST_BASE_URL` | apps/web, apps/worker | `1`（`0`・`1`・未設定のみ） / `http://127.0.0.1:8288` |
+| `APP_ENV` | apps/web, apps/worker | `local`（必須。未設定なら起動時に失敗する） |
 | `BLOB_CONTAINER` | apps/web, apps/worker | `documents` |
 | `AGENT_API_BASE_URL` / `DOC_SERVICE_BASE_URL` | apps/web, apps/worker | 既存 |
 

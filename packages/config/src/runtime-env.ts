@@ -13,9 +13,10 @@ export const RuntimeEnvSchema = z.object({
   DOC_SERVICE_BASE_URL: HttpUrlSchema,
   AZURE_STORAGE_CONNECTION_STRING: z.string().min(1),
   BLOB_CONTAINER: z.string().min(1).default("documents"),
-  INNGEST_DEV: z.string().optional(),
+  INNGEST_DEV: z.enum(["0", "1"]).optional(),
   INNGEST_BASE_URL: HttpUrlSchema,
-  APP_ENV: z.enum(["local", "staging", "production"]).default("local"),
+  // Required: a missing value must not enable local-only features such as dev identities.
+  APP_ENV: z.enum(["local", "staging", "production"]),
 });
 
 export type RuntimeEnv = z.infer<typeof RuntimeEnvSchema>;

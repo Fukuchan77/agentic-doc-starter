@@ -23,10 +23,13 @@ def _extract_ts_const_array(source: str, name: str) -> set[str]:
     if match is None:
         msg = f"Could not locate TS array '{name}'."
         raise ValueError(msg)
-    body = re.sub(r"//[^\n]*", "", match.group(1))
-    return set(re.findall(r'"([^"]+)"|\'([^\']+)\'', body, flags=0) and [
-        a or b for a, b in re.findall(r'"([^"]+)"|\'([^\']+)\'', body)
-    ])
+    # Comments are matched before strings, so a commented-out model is not counted.
+    tokens = re.finditer(r"//[^\n]*|/\*.*?\*/|\"([^\"]+)\"|'([^']+)'", match.group(1), re.DOTALL)
+    models = {value for token in tokens if (value := token.group(1) or token.group(2))}
+    if not models:
+        msg = f"TS array '{name}' has no entries."
+        raise ValueError(msg)
+    return models
 
 
 def _resolve_py_string(node: ast.AST, constants: dict[str, str]) -> str:
@@ -87,9 +90,13 @@ def _diff_sets(
 ) -> list[str]:
     errors: list[str] = []
     for item in sorted(left - right):
-        errors.append(f"{label} drift: '{item}' present only in {left_path} (missing in {right_path})")
+        errors.append(
+            f"{label} drift: '{item}' present only in {left_path} (missing in {right_path})"
+        )
     for item in sorted(right - left):
-        errors.append(f"{label} drift: '{item}' present only in {right_path} (missing in {left_path})")
+        errors.append(
+            f"{label} drift: '{item}' present only in {right_path} (missing in {left_path})"
+        )
     return errors
 
 
@@ -110,8 +117,12 @@ def check_allowlist_sync(root: Path) -> list[str]:
     doc_emb = _extract_py_frozenset(doc_source, "ALLOWED_EMBEDDING_MODELS")
 
     errors: list[str] = []
-    errors.extend(_diff_sets("ALLOWED_CHAT_MODELS", ts_chat, TS_ALLOWLIST_REL, api_chat, API_SETTINGS_REL))
-    errors.extend(_diff_sets("ALLOWED_EMBEDDING_MODELS", ts_emb, TS_ALLOWLIST_REL, doc_emb, DOC_CONFIG_REL))
+    errors.extend(
+        _diff_sets("ALLOWED_CHAT_MODELS", ts_chat, TS_ALLOWLIST_REL, api_chat, API_SETTINGS_REL)
+    )
+    errors.extend(
+        _diff_sets("ALLOWED_EMBEDDING_MODELS", ts_emb, TS_ALLOWLIST_REL, doc_emb, DOC_CONFIG_REL)
+    )
     return errors
 
 
@@ -128,9 +139,9 @@ def main(argv: list[str] | None = None) -> int:
     errors = check_allowlist_sync(args.root)
     if errors:
         for line in errors:
-            print(line, file=sys.stderr)
+            sys.stderr.write(f"{line}\n")
         return 1
-    print("OK: TS and Python model allowlists are synchronized.")
+    sys.stdout.write("OK: TS and Python model allowlists are synchronized.\n")
     return 0
 
 

@@ -38,8 +38,8 @@ pnpm -r run typecheck
 [tasks."lint:py"]
 description = "Run Ruff and Pyright strict across services/api and services/doc"
 run = """
-uv run --directory services/api ruff check .
-uv run --directory services/api ruff format --check .
+uv run --directory services/api ruff check . ../../scripts
+uv run --directory services/api ruff format --check . ../../scripts
 uv run --directory services/api pyright
 uv run --directory services/doc ruff check .
 uv run --directory services/doc ruff format --check .

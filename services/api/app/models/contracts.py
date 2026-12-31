@@ -10,23 +10,21 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, TypeAdapter
 
-DecimalString = Annotated[str, Field(pattern=r"^-?\d+(\.\d+)?$")]
+# At most 15 integer and 4 fraction digits, so sums stay exact: Decimal arithmetic rounds
+# at 28 significant digits. [0-9] rather than \d, which also matches full-width digits.
+_MONEY_PATTERN = r"^-?[0-9]{1,15}(\.[0-9]{1,4})?$"
+_MONEY_RE = re.compile(_MONEY_PATTERN)
+
+DecimalString = Annotated[str, Field(pattern=_MONEY_PATTERN)]
 
 
 def _require_decimal_string(value: object) -> object:
-    """Reject numbers and exponent notation before Decimal coercion."""
-    if isinstance(value, Decimal):
-        if value.is_finite():
-            return value
-        msg = "Amount must be a finite decimal value."
-        raise ValueError(msg)
-    if isinstance(value, str) and _DECIMAL_STRING.fullmatch(value):
+    """Reject numbers, exponent notation, and oversized amounts before Decimal coercion."""
+    text = format(value, "f") if isinstance(value, Decimal) else value
+    if isinstance(text, str) and _MONEY_RE.fullmatch(text):
         return value
-    msg = "Amount must be a plain decimal string."
+    msg = "Amount must be a plain decimal string with at most 15 integer and 4 fraction digits."
     raise ValueError(msg)
-
-
-_DECIMAL_STRING = re.compile(r"-?\d+(\.\d+)?")
 
 
 # Serialize Decimal as JSON string to prevent IEEE 754 precision loss in JS/TS.

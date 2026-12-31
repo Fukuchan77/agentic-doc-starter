@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
 from app.models.jobs import IntegrityReport
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import datetime
 
 GENESIS_HASH: str = "0" * 64
 
@@ -28,6 +28,14 @@ class AuditEntry:
     recorded_at: datetime
     prev_hash: str
     entry_hash: str
+
+
+def _to_utc(recorded_at: datetime) -> datetime:
+    """Normalize to UTC so that one instant always produces one hash."""
+    if recorded_at.tzinfo is None:
+        msg = "recorded_at must be timezone-aware."
+        raise ValueError(msg)
+    return recorded_at.astimezone(UTC)
 
 
 def compute_entry_hash(
@@ -48,7 +56,7 @@ def compute_entry_hash(
             "requester_id": requester_id,
             "approver_id": approver_id,
             "decision": decision,
-            "recorded_at": recorded_at.isoformat(),
+            "recorded_at": _to_utc(recorded_at).isoformat(),
             "prev_hash": prev_hash,
         },
         sort_keys=True,
@@ -68,6 +76,7 @@ def build_entry(
     prev_hash: str,
 ) -> AuditEntry:
     """Construct an AuditEntry with its computed hash."""
+    recorded_at = _to_utc(recorded_at)
     entry_hash = compute_entry_hash(
         job_id=job_id,
         tenant_id=tenant_id,
