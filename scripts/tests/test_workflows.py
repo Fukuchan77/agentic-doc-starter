@@ -153,7 +153,9 @@ def test_image_scan_covers_every_image_before_failing(
 @pytest.mark.parametrize(
     ("step_name", "failing_command", "later_command"),
     [
+        ("Audit Python services/api dependencies", "uv sync", "uv audit"),
         ("Audit Python services/api dependencies", "uv audit", "pip-audit"),
+        ("Audit Python services/doc dependencies", "uv sync", "uv audit"),
         ("Audit Python services/doc dependencies", "uv audit", "pip-audit"),
         ("Verify US/EU/JP origin & OCR policy", "forbid-model-ids.sh", "check-origin-policy.py"),
     ],
