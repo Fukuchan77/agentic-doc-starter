@@ -27,7 +27,7 @@
 1. **結合テストの接続（要件 14.1）**: TypeScript の Worker と、venv が別の 2 つの Python サービスを 1 プロセスで繋ぐ手段がないため、`127.0.0.1` の空きポートで子プロセスとして起動する。外部ネットワーク・Docker・実モデルは使わない（14.2）。
 2. **モデル ID の同期検査（要件 9.6）**: Document Service はチャットモデルを使わず、チャット用の許可リストを持たない。「チャット用は TS と Agent API、Embedding 用は TS と Document Service」を比べる。
 3. **金額の出所**: 起票画面で小計・税額・合計を入力させ、イベントで analyze まで運ぶ（research.md ADR-B）。LLM にも正規表現にも金額を抽出させない。
-4. **DOCX・CSV**: Docling が座標を出さないため、本 spec の許可形式から外す（要件 1.1・3.2 を改訂済み。2026-12-30 の plan 検証で利用者が推奨案を採用）。Web BFF・Document Service・TS 側の拡張子許可リストはすべて `.pdf` `.pptx` `.xlsx` `.html` の 4 種にそろえる。
+4. **DOCX・CSV・HTML**: Docling が標準設定で座標を出さないため、本 spec の許可形式から外す（要件 1.1・3.2 を改訂済み。DOCX・CSV は 2026-12-30、HTML は 2026-12-31 に利用者が決定）。Web BFF・Document Service・TS 側の拡張子許可リストはすべて `.pdf` `.pptx` `.xlsx` の 3 種にそろえる。
 5. **プロンプト注入と HITL**（要件 4.5、4.8、4.12）: 承認を省く経路を設けない。指示に従うモデルが信頼度や分類を変えても、承認の要否は変わらない。金額は申告値で証憑と照合しないため、合計額を条件にした省略も行わない。
 
 ## 既存の問題への対処
@@ -49,11 +49,11 @@
 | P11 | Embedding の許可リストが `.env.example`・TS・Document Service で表記が違う（接頭辞の有無） | `backend:model` 形式に統一し、`check-allowlist-sync.py` で検査 | 計画済み | C9、C14 |
 | P12 | `forbid-model-ids.sh` が二重引用符の代入形式しか検出しない | 単一引用符・バッククォート・JSON/YAML/TOML まで拡張 | 計画済み | C14 |
 | P13 | `scripts/mlx-serve.sh` の既定パーサ名 `qwen3_coder` がオリジン方針の検査語を含む | granite 用パーサが使えるか確認して差し替え。使えなければ reviewed-decisions に記録 | 計画済み（確認が必要） | C20、C21 |
-| P14 | DOCX・CSV は Docling が座標を出さず、縦串で必ず `EVIDENCE_UNAVAILABLE` になる | 許可形式から外す。`services/doc/app/parsing.py` の拡張子・`InputFormat` 許可リストと Web BFF の許可リストを 4 種にし、DOCX・CSV は 415。`docs/known-limitations.md` に「DOCX・CSV は未対応（座標が取れないため）」と理由を書く | 計画済み | C7、C8、C15、C21 |
+| P14 | DOCX・CSV・HTML は Docling が標準設定で座標を出さず、縦串で必ず `EVIDENCE_UNAVAILABLE` になる | 許可形式から外す。`services/doc/app/parsing.py` の拡張子・`InputFormat` 許可リストと Web BFF の許可リストを 3 種にし、DOCX・CSV・HTML は 415。`docs/known-limitations.md` に未対応の理由と、XLSX の座標の粗さを書く | **`parsing.py` と known-limitations は修正済み（2026-12-31）**。Web BFF は計画済み | C7、C8、C15、C21 |
 | P15 | Worker・Web にテストがなく `--passWithNoTests` で通る | Worker と Web の `test` から `--passWithNoTests` を外し、スキップ 0 とカバレッジ下限を設定 | 計画済み | C19 |
 | P16 | 既存コードのコメント `ADR-0005`・`ADR-0009`（`inngest.ts`、`dependabot.yml`）が、存在しない ADR を指している | `docs/adr/` に 0005・0009 を作る（File Structure Plan 記載済み）。番号は設計書の参照と一致させる | 計画済み | C21 |
 
-**P14 の追加**: 起票画面のファイル選択（`accept` 属性）と注意書きも 4 形式にそろえる。`apps/web/src/components/submit-form.tsx` に含まれる（新しいファイルは増えない）。
+**P14 の追加**: 起票画面のファイル選択（`accept` 属性）と注意書きも 3 形式にそろえる。`apps/web/src/components/submit-form.tsx` に含まれる（新しいファイルは増えない）。
 
 **plan 検証（2026-12-30）で直した設計**: 承認イベントを取りこぼしたときに Worker が最大 7 日気づかない窓 → 1 時間ごとの周回で台帳を確認する（C16）。decide と期限切れ遷移の競合 → 同一ロックで直列化する（C2、C4）。Document Service の `no-store` 欠落 → ミドルウェアで全応答に付与する（C11）。非機能要件の計測手段なし → `measure-nfr` を追加する（C18）。
 
@@ -165,7 +165,7 @@ stateDiagram-v2
   parsing --> analyzing: workflow
   analyzing --> awaiting_approval: workflow（提案の作成後）
   awaiting_approval --> completed: commit（台帳に approved）
-  awaiting_approval --> rejected: workflow（台帳に rejected、または却下イベント）
+  awaiting_approval --> rejected: workflow（台帳に rejected）
   awaiting_approval --> expired: workflow（判断なし。判断済みなら 409）
   queued --> failed
   parsing --> failed
@@ -177,7 +177,7 @@ stateDiagram-v2
   failed --> [*]
 ```
 
-終端状態への同じ状態の再設定は冪等に成功し、それ以外の遷移は 409 `INVALID_STATUS_TRANSITION` になる。判断の記録（decide）は状態を変えず、ジョブの `decision` を設定する。状態を変えるのは Worker だけで、Worker は台帳を見てから遷移させる。
+終端状態への同じ状態の再設定は冪等に成功し、それ以外の遷移は 409 `INVALID_STATUS_TRANSITION` になる。判断の記録（decide）は状態を変えず、ジョブの `decision` を設定する。状態を変えるのは Worker だけで、Worker は台帳を見てから遷移させる。Agent API 側でも、`completed` は `/commit` だけが設定し（`/status` では 409）、`/status` の `rejected` は台帳に `rejected` がなければ 409 にする。
 
 ## Components
 
@@ -190,6 +190,7 @@ stateDiagram-v2
   - `DevHeaderAccessGuard`: `X-Dev-Tenant-Id`、`X-Dev-Actor-Id`、`X-Dev-Roles`（カンマ区切り）を読む。値は `^[A-Za-z0-9_.@-]{1,128}$` に限る
   - FastAPI 依存: `require_context(*roles: Role) -> RequestContext`（401/403 を送出）、`ensure_same_tenant(ctx, tenant_id)`（不一致で 403 `TENANT_MISMATCH`）
   - `build_access_guard(settings) -> AccessGuard`: `APP_ENV=local` かつ `ACCESS_GUARD=dev_headers` のときだけスタブを返す。それ以外は `StartupConfigurationError`（`create_app()` の時点で起動を拒否）
+  - `app.main` は import だけではアプリを組み立てない。開発サーバーは `uvicorn --factory app.main:create_app` で起動し、契約出力は固定の設定を `create_app` に渡す（環境変数がなくても動く）
 - **Owns**: ヘッダーの解釈、ロール判定、起動時の構成検査。
 - **Does NOT own**: ジョブの所有者判定（C2）、SoD 判定（C4）、本番の認証方式（Entra ID は移管後に `AccessGuard` の実装を追加する）。
 - **Requirements**: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.9
@@ -199,7 +200,8 @@ stateDiagram-v2
 - **Responsibility**: ジョブの登録・状態遷移・冪等キー・提案・承認トークン・commit 記録を、テナント境界つきで保持する。
 - **Public interface**:
   - `JobRepository` Protocol: `register(draft, idempotency_key) -> RegistrationResult`、`get(tenant_id, job_id) -> JobRecord | None`、`mark_dispatched(...)`、`transition(tenant_id, job_id, to, failure) -> JobRecord`、`attach_proposal(tenant_id, job_id, proposal, token) -> JobRecord`（2 回目以降は既存を返す）、`list_awaiting(tenant_id) -> list[JobRecord]`、`commit(tenant_id, job_id) -> CommitResult`（初回だけ `created=True`）
-  - `locked(tenant_id, job_id) -> ContextManager[JobRecord]`: ジョブ状態を守るロックを取り、C4 がその中で判断を確定できるようにする。`transition(to=expired)` は、状態が `awaiting_approval` で `decision` が未設定のときだけ成功する（判断済みなら 409）
+  - `locked(tenant_id, job_id) -> ContextManager[LockedJob]`: ジョブ状態を守るロックを取り、`LockedJob`（`job: JobRecord` と `record_decision` を持つハンドル）を返して、C4 がその中で判断を確定できるようにする。`transition(to=expired)` は、状態が `awaiting_approval` で `decision` が未設定のときだけ成功する（判断済みなら 409）
+  - `LockedJob.record_decision(decision)`: 判断の記録とトークンの消費を行う（2 回目は拒否）。取得済みのロックの中で動き、ロックを取り直さない
   - `InMemoryJobRepository`（`threading.Lock` で全操作を直列化。`locked` も同じロックを使う）
   - エンドポイント: `POST /api/v1/jobs`、`POST /api/v1/jobs/{job_id}/dispatched`、`GET /api/v1/jobs/{job_id}`、`POST /api/v1/jobs/{job_id}/status`、`POST /api/v1/jobs/{job_id}/commit`（詳細は Interfaces）
 - **Owns**: ジョブ状態機械（Architecture Overview の遷移表）、冪等キーの照合（同一テナント・同一起票者・同一キー）、テナント越境時の 404、commit の高々 1 回。
@@ -216,7 +218,7 @@ stateDiagram-v2
   - `DocumentAnalyzer` Protocol: `async assess(document_text: str, evidence: Sequence[EvidenceBoundingBox]) -> LlmAssessment | AnalysisFailure`
   - `PydanticAiDocumentAnalyzer(settings, profile="fast", timeout_seconds)`: `build_tool_output_agent` を使い、`anyio.fail_after(timeout_seconds)` で囲む。タイムアウト・モデル例外・出力検証失敗を `AnalysisFailure(reason)` に変換する
   - `build_proposal(request, checks, assessment_or_failure, settings) -> DocumentProposal`（純関数）
-  - `ProposalService.analyze(ctx, request) -> DocumentProposal`: ジョブ照合 → 既存提案があれば返す → ルール → LLM → 合成 → トークン発行（`secrets.token_urlsafe(32)`）→ `attach_proposal`
+  - `ProposalService.analyze(ctx, request) -> DocumentProposal`: ジョブ照合 → 既存提案があれば返す → 申告金額の照合（登録時の値と 10 進の値として比べ、違えば 422。`"100"` と `"100.00"` は等しい）→ ルール → LLM → 合成 → トークン発行（`secrets.token_urlsafe(32)`）→ `attach_proposal`
   - エンドポイント: `POST /api/v1/proposals/analyze`（`workflow` ロール、async）
 - **Owns**: 合成規則（下記）、LLM への入力形式、LLM 失敗時の倒し方。
 - **合成規則**（`build_proposal`）:
@@ -266,7 +268,7 @@ stateDiagram-v2
 ### C7. Upload Guard（services/doc `app/uploads.py`）
 
 - **Responsibility**: アップロードの拡張子・サイズ・内容形式を検査し、一時ディレクトリに安全に置く。
-- **Public interface**: `async read_bounded(file, limit) -> bytes`（`limit + 1` バイトまでしか読まない）、`check_extension(filename) -> SupportedExtension`（`.pdf` `.pptx` `.xlsx` `.html` のみ）、`check_content_matches(extension, data) -> None`（`filetype` で PDF/OOXML を判定。HTML は UTF-8 復号可・NUL なし、先頭 1 KiB に `<html` か `<!doctype html`）、`staged_file(data, extension) -> ContextManager[Path]`（`tempfile.TemporaryDirectory` 内の `document{ext}`、終了時に削除）。例外は `UnsupportedFileType`(415)、`ContentTypeMismatch`(415)、`UploadTooLarge`(413)。
+- **Public interface**: `async read_bounded(file, limit) -> bytes`（`limit + 1` バイトまでしか読まない）、`check_extension(filename) -> SupportedExtension`（`.pdf` `.pptx` `.xlsx` のみ）、`check_content_matches(extension, data) -> None`（`filetype` で PDF・PPTX・XLSX を個別に判定する。ZIP であることだけでは受理しない）、`staged_file(data, extension) -> ContextManager[Path]`（`tempfile.TemporaryDirectory` 内の `document{ext}`、終了時に削除）。例外は `UnsupportedFileType`(415)、`ContentTypeMismatch`(415)、`UploadTooLarge`(413)。
 - **Owns**: ファイル名のサニタイズ（応答用に `Path(name).name` を 255 文字に切り詰め。パスには使わない）。
 - **Does NOT own**: 解析（C8）、認可。
 - **Requirements**: 3.2, 3.3, 3.4, 3.5
@@ -275,7 +277,7 @@ stateDiagram-v2
 
 - **Responsibility**: 文書を変換・チャンク化し、各チャンクに正規化した証憑座標を付ける。
 - **Public interface**:
-  - 許可形式は `.pdf` `.pptx` `.xlsx` `.html` の 4 種（DOCX・CSV は本 spec の対象外。要件 1.1・3.2）。`parsing.py` の `InputFormat` 許可リストも同じ 4 種にする
+  - 許可形式は `.pdf` `.pptx` `.xlsx` の 3 種（DOCX・CSV・HTML は本 spec の対象外。要件 1.1・3.2）。`parsing.py` の `InputFormat` 許可リストも同じ 3 種（適用済み）。チャンク分割はトークン上限を持つ `hybrid` だけにし、上限のない `hierarchical` の設定値は廃止する（要件 3.10）
   - `DocumentParser` Protocol（変更）: `parse(path: Path) -> ParsedDocument`。`ParsedDocument { chunks: list[ParsedChunk] }`、`ParsedChunk { node_id, text, evidence: list[EvidenceBox] }`
   - `DoclingDocumentParser(converter, chunker)`: 既存の Reader + NodeParser を使い、`grounding.evidence_from_chunk(node_metadata, page_sizes)` で座標を作る
   - `grounding.evidence_from_chunk(meta: Mapping[str, object], page_sizes: Mapping[int, PageSize]) -> list[EvidenceBox]`: `doc_items[].prov[]` を左上原点に揃え、ページ寸法で割り、0〜1 に丸める。抜粋はチャンク本文の先頭 500 文字。寸法や座標がない項目は捨てる
@@ -289,7 +291,7 @@ stateDiagram-v2
 
 - **Responsibility**: 環境変数を型付きで読み、許可リスト・RAM プロファイル・ローカル宛先の制約を起動時に強制する。
 - **Public interface**:
-  - Agent API `Settings`（追加分）: `access_guard: Literal["dev_headers"] | None = None`、`local_ram_profile: Literal["16gb", "24gb"] = "16gb"`、`ollama_context_length: int`。`model_validator` で次を拒否する: 許可リスト外のプロファイル、ローカルプロバイダのベース URL のホストが `127.0.0.1` 以外、RAM プロファイルの上限超過（16gb: `ollama_context_length ≤ 8192` かつ両プロファイルのローカルモデルが同一、24gb: `≤ 16384`）
+  - Agent API `Settings`（追加分）: `access_guard: Literal["dev_headers"] | None = None`、`local_ram_profile: Literal["16gb", "24gb"] = "16gb"`、`ollama_context_length: int`。既存の `chat_request_timeout` は 10〜240 秒に改める（従来の上限 600 秒では、呼び出し側の 270 秒が先に切れる。C13）。`model_validator` で次を拒否する: 許可リスト外のプロファイル、ローカルプロバイダのベース URL のホストが `127.0.0.1` 以外、RAM プロファイルの上限超過（16gb: `ollama_context_length ≤ 8192` かつ両プロファイルのローカルモデルが同一、24gb: `≤ 16384`）
   - Document Service `DocSettings`（追加分）: `embedding_backend: Literal["hf_local", "ollama"]`、`doc_max_concurrency: int (≥1)`、`local_ram_profile`。`model_validator` で次を拒否する: `f"{backend}:{model}"` が許可リスト外、`granite-embedding:278m` かつ `chunk_max_tokens > 400`、RAM プロファイルの上限超過（16gb: `doc_max_concurrency ≤ 1`、24gb: `≤ 2`）
   - Embedding 許可リストは 3 か所とも `backend:model` 形式の同一集合（クラウドの `azure:`・`cohere:` も含む）。Document Service は追加で、使えるバックエンドを `hf_local`/`ollama` に限る
   - `EMBEDDING_TOKENIZERS`: 許可リストの各ローカルモデル → Hugging Face のトークナイザ ID（Document Service の config 内。モデル ID の正本ファイル）
@@ -333,8 +335,9 @@ stateDiagram-v2
 - **Responsibility**: Agent API・Document Service・Blob への型付きクライアントを Web と Worker に提供する。
 - **Public interface**:
   - `CallerContext { tenantId, actorId, roles: readonly Role[] }`、`contextHeaders(ctx): Record<string, string>`
-  - `createAgentApiClient({ baseUrl, fetch }): AgentApiClient`。メソッド: `registerJob`、`markDispatched`、`getJob`、`updateStatus`、`analyze`、`decide`、`listPending`、`getLedger`、`commit`。戻り値は `Result<T, ServiceError>`（`ServiceError { status, code, message, retriable }`、5xx とネットワーク失敗は `retriable: true`）
-  - `createDocServiceClient({ baseUrl, fetch }): DocServiceClient`。`parse(ctx, { bytes, extension }): Result<ParseResult, ServiceError>`
+  - `createAgentApiClient({ baseUrl, fetch, timeouts? }): AgentApiClient`。メソッド: `registerJob`、`markDispatched`、`getJob`、`updateStatus`、`analyze`、`decide`、`listPending`、`getLedger`、`commit`。戻り値は `Result<T, ServiceError>`（`ServiceError { status, code, message, retriable }`、5xx・ネットワーク失敗・タイムアウトは `retriable: true`）
+  - 呼び出しごとの上限: 分析と解析は 270 秒、それ以外は 10 秒（`AbortSignal.timeout`。テストでは短い値を渡す）。Node の `fetch` は応答ヘッダーを既定で 300 秒しか待たないため、それより短くする。Agent API が先に時間切れを処理できるように、`CHAT_REQUEST_TIMEOUT` の上限は 240 秒にする（C9）
+  - `createDocServiceClient({ baseUrl, fetch, timeouts? }): DocServiceClient`。`parse(ctx, { bytes, extension }): Result<ParseResult, ServiceError>`
   - `BlobStore` interface: `put(uri, bytes)`、`get(uri): Uint8Array`。`createAzureBlobStore(connectionString)`、`createInMemoryBlobStore()`（テスト用）。`documentBlobUri(tenantId, jobId, ext)` で URI を組み立て、`parseBlobUri` で `blob://documents/` 以外を拒否する
   - 応答はすべて Zod で実行時検証する。Zod スキーマは `satisfies z.ZodType<components["schemas"][...]>` で生成型に結び付け、契約がずれたら型検査で失敗させる（`as` による未検査キャストを使わない）
 - **Owns**: HTTP の詳細（ヘッダー、タイムアウト、エラーの分類）、Blob の命名。
@@ -358,7 +361,7 @@ stateDiagram-v2
 - **Public interface**:
   - Route handlers: `POST /api/jobs`、`GET /api/jobs/[jobId]`、`GET /api/approvals`、`POST /api/approvals/[jobId]/decision`、`POST /api/dev/identity`（`APP_ENV=local` のみ）
   - 画面: `/`（起票: ファイル、小計・税額・合計、送信）、`/jobs/[jobId]`（状態。3 秒ごとに再取得し、`aria-live="polite"` で文言として伝える）、`/approvals`（承認待ち一覧。各行に申告金額 3 種、証憑の抜粋とページ番号、決定論チェックの結果、信頼度を並べ、承認・却下ボタンと任意コメント。自分が起票したジョブは「起票者本人は承認できません」と表示）、`/dev/identity`（開発用の利用者切替）
-  - `lib/access/identity.ts`: `currentCaller(request): CallerContext | null`（クッキー `dev-identity`。`APP_ENV` が `local` 以外ならモジュール読み込み時に例外）
+  - `lib/access/identity.ts`: `currentCaller(request): CallerContext | null`（クッキー `dev-identity`。`APP_ENV` が `local` 以外なら呼び出し時に例外。import では例外にしないので、`/api/dev/identity` は 404 を返せる）
   - `lib/inngest.ts`: Inngest クライアントと `eventType` 定義、`sendJobRequested`（イベント `id = job-requested:{jobId}`）、`sendApprovalDecided`（`id = approval-decided:{jobId}`）
   - `lib/upload.ts`: `readMultipartBounded(request, limit)`（本文を上限 + 64 KiB まで読み、超過で 413）、拡張子・サイズ・空ファイル・金額の検証
   - `proxy.ts`: ページに nonce 付き CSP を付ける（`matcher` で `/api` と静的資産を除外）
@@ -402,11 +405,11 @@ stateDiagram-v2
 
 - **Responsibility**: 実 Ollama/MLX と実ブラウザでの確認を、前提条件の検査つきで実行し、結果を記録する。
 - **Public interface**:
-  - `scripts/manual/preflight.sh <llm-ollama|llm-mlx|e2e>`: 項目ごとに `OK` / `MISSING <項目> -> <対処コマンド>` を出力する。項目はバックエンドの応答（`/v1/models`）、モデルの取得済み、空きメモリ、16gb での排他（MLX 実行時に Ollama のロード済みモデルが 0 件、その逆も）、Apple Silicon と macOS 15 以上（MLX）、`dev:infra` のコンテナ（Azurite、Inngest）、各サービスの `/health`、Worker の登録、Playwright ブラウザ
+  - `scripts/manual/preflight.sh <ollama|mlx|e2e|nfr>`（mise タスク `test:manual:*` と同じ名前）: 項目ごとに `OK` / `MISSING <項目> -> <対処コマンド>` を出力する。項目はバックエンドの応答（`/v1/models`）、モデルの取得済み、空きメモリ、16gb での排他（MLX 実行時に Ollama のロード済みモデルが 0 件、その逆も）、Apple Silicon と macOS 15 以上（MLX）、`dev:infra` のコンテナ（Azurite、Inngest）、各サービスの `/health`、Worker の登録、Playwright ブラウザ。空きメモリは macOS では `vm_stat`、Linux / WSL2 では `/proc/meminfo` から取る
   - `scripts/manual/run.sh <target>`: 前提検査 → 実行 → 結果ファイル（既定 `manual-results/<UTC 時刻>-<target>.md`、gitignore 対象）に実行日時・環境（モデル、OS、メモリ）・各項目の `PASS`/`FAIL`/`NOT_RUN`・失敗時の出力を書く。終了コード: 0 = 全 PASS、1 = FAIL あり、3 = 前提不足で未実行
   - `services/api/manual_tests/test_live_llm.py`（通常の `testpaths` 外）: 実モデルで `ToolOutput` の構造化出力が得られ、スキーマに適合し、算術不一致・閾値超過・指示文入りの本文で決定論ゲートが緩まないことを確認する
   - `apps/web/e2e/approval-flow.spec.ts`（Playwright）: 起票者で投入 → 起票者本人の承認が拒否される → 承認者で承認 → `completed` 表示。却下経路と二重送信（409）も確認する。テナントは実行ごとに `tenant-e2e-<時刻>` を使う
-  - `scripts/manual/measure-nfr.sh` と `scripts/manual/measure_nfr.py`: 非機能要件の合否を機械判定する手動実行用の計測。(1) **応答時間**: `GET /jobs/{id}`、`GET /approvals/pending`、`POST /approvals/decide`、`GET /jobs/{id}/ledger` を、ウォームアップ 20 回のあと 1 同時接続で各 200 回呼び、p95 が 200 ms 以下であることを確認する。(2) **メモリ**: 全プロセス（Ollama または MLX、Web、Worker、両 Python サービス、Docker コンテナ）の RSS を 1 秒間隔で縦串 1 ジョブの実行中にサンプルし、合計のピークが 15.5 GB（`LOCAL_RAM_PROFILE=16gb` 時）以下であることを確認する。(3) **parse → 承認待ち到達**: 合成 PDF（3 ページ）で 180 秒以内であることを確認する。入力・同時実行数・閾値・結果を結果ファイルに記録し、前提不足は `NOT_RUN`（終了コード 3）にする。CI の必須ジョブには含めない
+  - `scripts/manual/measure-nfr.sh` と `scripts/manual/measure_nfr.py`: 非機能要件の合否を機械判定する手動実行用の計測。(1) **応答時間**: 分析以外の 8 つのエンドポイント（登録、配信済み記録、照会、状態更新、承認待ち一覧、判断、台帳照会、commit）を、ウォームアップ 20 回のあと 1 同時接続で各 200 回呼び、p95 が 200 ms 以下であることを確認する。判断は 1 ジョブに 1 回しか成功しないため、220 件のジョブを 1 件ずつ登録から commit まで進めながら計測する。分析は、入力予算を超える本文を渡して LLM を呼ばずに終わらせる（時間は判定に含めない）。(2) **メモリ**: 全プロセス（Ollama または MLX、Web、Worker、両 Python サービス、Docker コンテナ）の RSS を 1 秒間隔で縦串 1 ジョブの実行中にサンプルし、合計のピークが 15.5 GB（`LOCAL_RAM_PROFILE=16gb` 時）以下であることを確認する。コンテナは `docker stats`、それ以外のプロセスは `ps` から取り、二重に数えない（macOS と Linux で共通）。(3) **parse → 承認待ち到達**: 合成 PDF（3 ページ）で 180 秒以内であることを確認する。入力・同時実行数・閾値・結果を結果ファイルに記録し、前提不足は `NOT_RUN`（終了コード 3）にする。CI の必須ジョブには含めない
   - mise タスク: `test:manual:ollama`、`test:manual:mlx`、`test:manual:e2e`、`test:manual:nfr`
 - **Owns**: 前提条件の一覧、結果ファイルの形式。
 - **Does NOT own**: CI（含めない）、通常のテストタスクからの実行。
@@ -419,7 +422,7 @@ stateDiagram-v2
   - `mise run gate`: `lint:ts`、`lint:py`、`test:ts`、`test:py`、`test:scripts`、`test:integration`、`guard:policy`、`contracts:check` を含む。`ci` は `gate` の別名として残す
   - `contracts:check`: `sync-contracts.sh` を実行し、`git diff --exit-code packages/schemas/src/generated` で失敗させる
   - スキップ 0: pytest は各サービスの `conftest.py` の `pytest_sessionfinish` でスキップがあれば終了コードを 1 にする。Vitest は JSON レポートを `scripts/assert-no-skipped-tests.mjs` で検査する
-  - カバレッジ: services/api と Worker のワークフローはブランチ 80% 未満で失敗（`--cov-fail-under=80`、Vitest `thresholds.branches: 80`）。services/doc と Web は計測のみ
+  - カバレッジ: services/api と Worker のワークフローはブランチ 80% 未満で失敗（`--cov-fail-under=80`、Vitest `thresholds.branches: 80`）。Web の `src/lib/**` と route handler も同じ下限にする（Vitest `thresholds.branches: 80`）。services/doc も `--cov-fail-under=80` にする（憲章 6 が各 API エンドポイントに 80% を求めるため）
   - `ci.yml`: `ts-checks`、`py-api-checks`、`py-doc-checks`、`policy-and-contracts`、`integration` を必須とし、`ci-gate`（`if: always()`）がいずれかの非 `success`（スキップを含む）で失敗する。サードパーティ Action はコミット SHA に固定し、バージョンをコメントで残す
   - `security-daily.yml`: `pnpm audit`、`uv audit`、`pip-audit`、Trivy（fs とイメージ）、Gitleaks、zizmor、SBOM（CycloneDX、Trivy で生成して成果物に保存）。high 以上で失敗し、`$GITHUB_STEP_SUMMARY` に検出内容を書く
   - `prerelease-lane.yml`（新規、週次）: Node 27 / Python 3.15 で lint・test を実行する。`ci-gate` とブランチ保護に含めない
@@ -444,7 +447,7 @@ stateDiagram-v2
 ### C21. Documentation と Governance（`README.md`、`docs/`、`.sdd/`、`CONTRIBUTING.md`）
 
 - **Responsibility**: 保守者が spec を読まずに、構成・規則・制限・判断理由を把握できるようにする。
-- **Public interface**: README（セットアップ、主要タスク、サービス構成、LLM の切替、既知の制限への参照）、`docs/known-limitations.md`、`docs/adr/0001〜0010`、`docs/macos-mlx.md`、`docs/enterprise-migration.md`、`.sdd/security/threat-model.md`、`.sdd/security/reviewed-decisions.md`、`CONTRIBUTING.md`（merge commit 運用、ブランチ保護の設定手順と確認コマンド）。
+- **Public interface**: README（セットアップ、Linux / WSL2 での手順と MLX が対象外であること、主要タスク、サービス構成、LLM の切替、既知の制限への参照）、`docs/known-limitations.md`、`docs/adr/0001〜0010`、`docs/macos-mlx.md`、`docs/enterprise-migration.md`、`.sdd/security/threat-model.md`、`.sdd/security/reviewed-decisions.md`、`CONTRIBUTING.md`（merge commit 運用、ブランチ保護の設定手順と確認コマンド）。
 - **Owns**: 文書の内容。コード・テスト・文書から spec のパスと要件 ID を参照しない（`~/.agents/scripts/spec-refs.sh` で確認する）。
 - **Does NOT own**: 憲章の改訂手続き（`/sdd-constitution`）。
 - **Requirements**: 7.8, 12.8, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.8, 16.9
@@ -596,7 +599,8 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `services/api/app/config/settings.py` | Modify | アクセスガード、RAM プロファイル、ローカル宛先 `127.0.0.1`、許可リストの起動時検査を追加し、`HITL_CONFIDENCE_THRESHOLD` を削除する |
 | `services/api/app/llm/factory.py` | Modify | `ToolOutput(name="final_result")` のみを使う既存方針を保ち、ローカル宛先の検査を設定側へ移した後の型を整える |
 | `services/api/app/export_contracts.py` | Modify | 環境変数に依存しない固定設定で `create_app` を組み立て、スナップショットを決定的に出力する |
-| `services/api/pyproject.toml` | Modify | ブランチカバレッジ 80% の下限、`manual_tests` を通常テストから除外する設定を追加する |
+| `services/api/pyproject.toml` | Modify | ブランチカバレッジ 80% の下限、`manual_tests` を通常テストから除外する設定、`manual_tests/**` の Ruff 例外、`scripts/tests` が YAML を読むための dev 依存 `pyyaml`（既に推移的依存として lock 済み）を追加する |
+| `services/api/uv.lock` | Modify | dev 依存の明示に伴うロックの更新 |
 | `services/api/tests/conftest.py` | Create | 実モデル要求の禁止、スキップ数 0 の強制、テスト用アプリとヘッダーのフィクスチャを提供する |
 | `services/api/tests/test_api.py` | Modify | 既存の算術不一致・SoD・再利用のテストを RequestContext ベースの契約に書き換える |
 | `services/api/tests/test_auth.py` | Create | 401・403・テナント不一致・本番ガード未構成時の起動拒否を検証する |
@@ -627,13 +631,14 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `services/doc/app/parsing.py` | Modify | `DocumentParser` の戻り値を座標付きの `ParsedDocument` に変え、OCR 固定とトークナイザ選択を維持する |
 | `services/doc/app/runtime.py` | Create | アプリ単位で変換器を 1 度だけ作る `ParserProvider` と、`CapacityLimiter` による `ParseLimiter` を提供する |
 | `services/doc/app/config.py` | Modify | Embedding のバックエンドとモデルの組、`granite-embedding:278m` の上限、`DOC_MAX_CONCURRENCY` と RAM プロファイルの起動時検査、トークナイザ対応表を追加する |
-| `services/doc/pyproject.toml` | Modify | `filetype` を直接依存に、`pypdfium2` を dev 依存に明示し、カバレッジ計測を有効にする |
+| `services/doc/pyproject.toml` | Modify | `filetype` を直接依存に、`pypdfium2`・`python-pptx`・`openpyxl` を dev 依存に明示し、カバレッジ計測を有効にする |
 | `services/doc/uv.lock` | Modify | 依存の明示に伴うロックの更新 |
 | `services/doc/tests/conftest.py` | Create | スキップ数 0 の強制とテスト用アプリのフィクスチャを提供する |
 | `services/doc/tests/test_doc_service.py` | Modify | 既存の 415・200 のテストを座標付き応答の契約に合わせる。全ステータスで `Cache-Control: no-store` を確認する |
 | `services/doc/tests/test_uploads.py` | Create | 拡張子・内容不一致・上限 + 1 バイト・ファイル名をパスに使わないこと・一時ファイルの削除を検証する |
 | `services/doc/tests/test_grounding.py` | Create | 左下原点の変換・正規化・座標なし項目の除外・抜粋 500 文字を検証する |
 | `services/doc/tests/test_parse_errors.py` | Create | 解析失敗の 422 が内部パスとスタックトレースを含まないことを検証する |
+| `services/doc/tests/test_docling_backend.py` | Create | モデルの要らない実 Docling バックエンドで PPTX・XLSX を解析し、座標が 1 件以上出ることを検証する |
 | `services/doc/tests/test_runtime.py` | Create | 変換器の単一インスタンス再利用と同時実行上限を検証する |
 | `services/doc/tests/test_config.py` | Create | OCR 許可値外・Embedding 許可リスト外・278m の上限超過・RAM プロファイル超過の起動拒否を検証する |
 | `services/doc/tests/support/__init__.py` | Create | パッケージ宣言 |
@@ -654,6 +659,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `packages/schemas/tests/sse-contract.spec.ts` | Create | SSE の JSON Schema と Zod の進捗イベントで、型の集合と各イベントのキー集合が一致することを検証する |
 | `packages/schemas/tests/workflows.spec.ts` | Create | イベントスキーマの金額・トークン非搭載・列挙を検証し、`workflows.ts` が Inngest を import しないことを検査する |
 | `packages/service-clients/package.json` | Create | source-only パッケージ `@starter/service-clients` の宣言（`@azure/storage-blob`、`zod`、`@starter/schemas` に依存） |
+| `packages/service-clients/tsconfig.json` | Create | 生成型との結び付けを、利用側がなくてもこのパッケージ単体で型検査する |
 | `packages/service-clients/src/context.ts` | Create | `CallerContext`、`Role`、`contextHeaders` を定義する |
 | `packages/service-clients/src/result.ts` | Create | `Result<T, ServiceError>` と、HTTP 応答から `ServiceError`（再試行可否つき）を作る関数を定義する |
 | `packages/service-clients/src/response-schemas.ts` | Create | 生成型に `satisfies` で結び付けた応答検証用の Zod スキーマを定義する |
@@ -686,6 +692,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `apps/worker/src/steps/status.ts` | Create | 状態更新と失敗確定（`STEP_RETRIES_EXHAUSTED` を含む）を依頼する |
 | `apps/worker/src/start.ts` | Modify | `connect()` で Inngest に接続し、ワークフローを登録する |
 | `apps/worker/tests/unit/parse.spec.ts` | Create | ハッシュ不一致・座標 0 件・本文超過・4xx/5xx の扱いを検証する |
+| `apps/worker/tests/unit/steps.spec.ts` | Create | 分析・commit・状態更新・失敗確定のステップ関数と、環境変数からの依存の組み立てを検証する |
 | `apps/worker/tests/unit/decision.spec.ts` | Create | 期限計算と、台帳とイベントの組み合わせごとの判断解決を検証する |
 | `apps/worker/tests/unit/workflow.spec.ts` | Create | `@inngest/test` でステップ順・判断なしで commit しないこと・待機の差し替え・失敗確定を検証する |
 | `apps/worker/tests/integration/harness.ts` | Create | 2 つの FastAPI サービスを子プロセスで起動・停止し、実クライアントと InMemory Blob と障害注入用 `fetch` を組み立てる |
@@ -717,16 +724,17 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `apps/web/src/components/submit-form.tsx` | Create | 起票フォーム（ラベル付き入力、キーボード操作、エラーの文言表示）を提供する |
 | `apps/web/src/components/job-status.tsx` | Create | 状態を定期取得し、`aria-live` と文言・アイコンで伝える |
 | `apps/web/src/components/approval-list.tsx` | Create | 承認待ちの各行に承認・却下ボタンと任意コメントを表示し、二重送信を防ぐ |
-| `apps/web/src/lib/access/identity.ts` | Create | 開発用クッキーから `CallerContext` を読み、`APP_ENV` が `local` 以外なら読み込み時に失敗する |
+| `apps/web/src/lib/access/identity.ts` | Create | 開発用クッキーから `CallerContext` を読み、`APP_ENV` が `local` 以外なら呼び出し時に失敗する |
 | `apps/web/src/lib/inngest.ts` | Create | Inngest クライアント、`eventType` 定義、重複排除 ID 付きのイベント発行関数を提供する |
 | `apps/web/src/lib/upload.ts` | Create | 上限付きの multipart 読み込み、拡張子・サイズ・空ファイル・金額の検証を行う |
 | `apps/web/src/lib/http.ts` | Create | `no-store` 付きの JSON 応答とエラー応答（コードと `issues`）を組み立てる |
-| `apps/web/src/lib/server-deps.ts` | Create | route handler が使うクライアント・Blob・Inngest 送信を組み立て、テストで差し替えられるようにする |
+| `apps/web/src/lib/server-deps.ts` | Create | route handler が使うクライアント・Blob・Inngest 送信を呼び出し時に組み立て（環境変数の検証も呼び出し時）、テストで差し替えられるようにする |
 | `apps/web/src/lib/ai/registry.ts` | Modify | 既存ファイル（`.gitignore` の修正で追跡対象になる）。振る舞いは変えない |
 | `apps/web/tests/upload.spec.ts` | Create | 415・413・400（空ファイル・金額不正）を検証する |
 | `apps/web/tests/jobs-route.spec.ts` | Create | 202 と `job_id`、冪等再投入で 2 件目を発行しないこと、他テナント 404、`no-store` を検証する |
 | `apps/web/tests/decision-route.spec.ts` | Create | 成功時のみイベント発行、拒否時はステータスとコードの透過を検証する |
 | `apps/web/tests/identity.spec.ts` | Create | 開発用識別の読み取りと `APP_ENV` による無効化を検証する |
+| `apps/web/tests/lib.spec.ts` | Create | `no-store` の応答ヘルパー、イベント ID、サーバー側の依存の組み立てを検証する |
 | `apps/web/tests/components.spec.tsx` | Create | `react-dom/server` の静的マークアップで、ラベル・accept・aria-live・本人行の無効化・トークンの非表示を検証する（jsdom などの新規依存は追加しない） |
 | `apps/web/tests/security-headers.spec.ts` | Create | `next.config.ts` と `proxy.ts` が CSP・nosniff・フレーム拒否・`no-store` を付けることを検証する |
 | `apps/web/e2e/approval-flow.spec.ts` | Create | 実ブラウザで投入 → 本人承認拒否 → 別承認者で承認 → 完了、却下、二重送信の拒否を確認する |
@@ -784,7 +792,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | `CONTRIBUTING.md` | Create | merge commit 運用、`mise run gate`、ブランチ保護の設定手順と確認コマンドを記載する |
 | `AGENTS.md` | Modify | `mise run gate` の存在、`packages/service-clients`、結合テストと手動実行用テストのタスクを反映する |
 | `.sdd/steering/tech.md` | Modify | Gate command を `mise run gate` に、Inngest v4 と結合テストの方式を反映する |
-| `docs/known-limitations.md` | Create | 状態・台帳・トークンの非永続化、開発用スタブ認証、DOCX/CSV の非対応（座標が取れないため）、金額が申告値で証憑と機械照合されないこと、承認イベント送信失敗時の最大 1 時間の反映遅延、Ollama の構造化出力制約、MLX の排他、Blob の無期限保持を記載する |
+| `docs/known-limitations.md` | Modify | 作成済みの項目（DOCX・CSV・HTML の非対応と理由、XLSX の座標の粗さ）に、状態・台帳・トークンの非永続化、開発用スタブ認証、金額が申告値で証憑と機械照合されないこと、承認イベント送信失敗時の最大 1 時間の反映遅延、Ollama の構造化出力制約、MLX の排他、Blob の無期限保持を記載する |
 | `docs/macos-mlx.md` | Create | Apple Silicon 16〜24GB での MLX 運用（起動、Ollama との排他、メモリ）を記載する |
 | `docs/enterprise-migration.md` | Create | 移管時に追加・差し替える層（業務ドメイン、決定論ルール、認証、AI ゲートウェイ、評価データ、Taint/PII ガード）を一覧にする |
 | `docs/adr/0001-per-service-uv-lock.md` | Create | サービス別 `uv.lock` の判断・理由・見直し条件を記録する |
@@ -806,7 +814,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 
 ### Web BFF
 
-- 拡張子が許可リスト外（DOCX・CSV を含む） → 415 `UNSUPPORTED_FILE_TYPE`、保存・発行なし（1.2）
+- 拡張子が許可リスト外（DOCX・CSV・HTML を含む） → 415 `UNSUPPORTED_FILE_TYPE`、保存・発行なし（1.2）
 - `Content-Length` が 20 MiB + 64 KiB 超、または読み込み中に上限超過 → 413 `FILE_TOO_LARGE`、保存・発行なし（1.3）
 - 空ファイル・金額が 10 進文字列でない・必須項目欠落 → 400 `INVALID_JOB_PAYLOAD` と `issues`（1.4）
 - 同一起票者・同一 `Idempotency-Key` → 既存 `job_id` を 202。既存ジョブが未配信（前回の発行前に失敗）なら Blob 保存と発行をやり直し、イベント `id` で Inngest 側でも重複排除する（1.5）
@@ -814,6 +822,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 - Agent API が判断を拒否 → 同じステータスとコードを返し、イベントを発行しない（1.8）
 - 判断の記録後に Inngest 発行が失敗 → 判断は台帳に確定しているため 200 を返すが、要件 1.7 の違反として扱う。BFF は失敗を構造化ログ（`approval_event_delivery_failed`、`jobId`）に残し、`ApprovalDecisionResponse` に `eventDelivered: false` を載せて画面に「判断は記録済み。反映は最大 1 時間後」と表示する。Worker は次の周回の台帳確認で判断を拾うため、判断は失われない。BFF は同じイベント ID（`approval-decided:{jobId}`）で短い間隔を空けて合計 3 回まで送る。それ以降の再送は本 spec の対象外（次 spec で outbox を導入する）（1.7 の逸脱として「要件文言からの逸脱」に記録）
 - 他テナントのジョブ → Agent API の 404 をそのまま返す（1.10）
+- Agent API の応答がスキーマに合わない（クライアントの `INVALID_RESPONSE`）、5xx、接続失敗、タイムアウト → 502 `UPSTREAM_UNAVAILABLE`
 
 ### Worker
 
@@ -834,7 +843,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 - 資格情報なし → 401。ロール不足 → 403。本文のテナント不一致 → 403（業務処理前に判定）（5.2〜5.4）
 - `APP_ENV` が `staging`/`production` で `ACCESS_GUARD` 未構成、または `dev_headers` を指定 → `create_app()` が `StartupConfigurationError` で起動を拒否（5.7）
 - LLM の例外・`CHAT_REQUEST_TIMEOUT` 秒超過・出力検証失敗 → 200 で `manual_review`・`requires_hitl: true`・`LLM_ANALYSIS_FAILED`（`warning`）（4.6）
-- 入力の本文が空・200,000 文字超、金額が 10 進文字列でない（数値・指数表記・桁区切りを含む）、座標 0 件 → 422（4.9）
+- 入力の本文が空・200,000 文字超、金額が 10 進文字列でない（数値・指数表記・桁区切りを含む）、座標 0 件 → 422（4.9）。金額 3 種が登録時の申告値と違う場合も 422
 - analyze の対象ジョブが `analyzing` でない → 409 `JOB_NOT_READY`。既に提案があれば同じ提案を返す（再試行で LLM を二重に呼ばない）
 - 同一トークンの同時判断 → ロック内で 1 件だけ成功、他は 409 `APPROVAL_TOKEN_REPLAYED`（6.6）
 - 別ジョブのトークン → 403 `APPROVAL_TOKEN_INVALID`、いずれのトークンも消費しない（6.4）
@@ -843,7 +852,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 
 ### Document Service
 
-- 拡張子が許可外（DOCX・CSV を含む） → 415。内容判定が拡張子と不一致 → 415、解析しない（3.2、3.3）
+- 拡張子が許可外（DOCX・CSV・HTML を含む） → 415。内容判定が拡張子と不一致 → 415、解析しない（3.2、3.3）
 - 全応答（200・413・415・422・503 を含む）に `Cache-Control: no-store` を付ける。FastAPI のミドルウェアで一括付与し、API テストで各ステータスを確認する（証憑に関する応答。憲章 Additional Constraints）
 - サイズ超過 → 413、上限 + 1 バイトで読み込みを止める（3.4）
 - 解析失敗 → 422 `DOCUMENT_PARSE_FAILED`（固定文言）。例外の詳細はサーバーログにのみ型名で残す（3.6）
@@ -859,7 +868,7 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | 単体（Python） | 状態機械、連鎖、合成規則、アップロード検査、座標正規化、設定検証 | 純関数を直接呼ぶ | ✅ |
 | API（Python） | 各エンドポイントの認可・エラー・成功 | `TestClient(create_app(overrides))`、フェイク分析器・テスト用パーサ | ✅ |
 | 共通契約（Python） | `AuditLedgerRepository` | 実装をパラメータ化した共通テスト（InMemory のみ。次 spec の Postgres 実装も同じテストに通す） | ✅ |
-| 同時実行（Python） | 同一トークンの同時判断、同時追記 | `threading.Barrier` で 20 スレッドを同時に開始し、成功 1・409 が 19・連鎖の分岐なしを確認 | ✅ |
+| 同時実行（Python） | 同一トークンの同時判断、同時追記 | 1 本目をロックの中で `threading.Event` により止め、放すまで 2 本目が完了しないことと、成功 1・409 が 1・連鎖の分岐なしを確認（切り替わりの運に頼らない）。台帳は 20 スレッドの同時追記でも検証する | ✅ |
 | 単体（TS） | クライアント、Blob URI、upload 検証、Worker のステップ関数、判断解決 | Vitest、フェイク `fetch` | ✅ |
 | ワークフロー（TS） | ステップ順、待機、失敗確定 | `@inngest/test`、ステップを ID で差し替え | ✅ |
 | 契約ずれ（TS） | OpenAPI スナップショット、SSE と Zod、生成型と応答スキーマの `satisfies` | Vitest + 型検査 | ✅ |
@@ -881,16 +890,16 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 
 | Principle | Status | Notes |
 |-----------|--------|-------|
-| 1. 欧米・日本オリジン限定 | ✅ | 追加依存は Inngest（米国）、Microsoft（Azure SDK、Playwright）、Vitest（OSS、欧州・米国）、filetype、pypdfium2（推移的依存の明示）。モデル ID は正本 3 ファイルのみ。ゲートの検出範囲を拡張し、許可リスト同期を自動検査（C14）。`mlx-serve.sh` の `qwen3_coder` パーサ名は解消を試み、残す場合は reviewed-decisions に記録 |
+| 1. 欧米・日本オリジン限定 | ✅ | 追加依存は Inngest（米国）、Microsoft（Azure SDK、Playwright）、Vitest（OSS、欧州・米国）、filetype、pypdfium2、python-pptx、openpyxl（推移的依存の明示）。モデル ID は正本 3 ファイルのみ。ゲートの検出範囲を拡張し、許可リスト同期を自動検査（C14）。`mlx-serve.sh` の `qwen3_coder` パーサ名は解消を試み、残す場合は reviewed-decisions に記録 |
 | 2. 決定論ゲートは LLM の上位 | ✅ | すべてのジョブで HITL 必須とし、LLM の出力は承認の要否に影響しない。`block` は分類を `manual_review` にする。LLM 失敗は `manual_review`。本文はデータ区切りで渡し instructions に入れない。金額は LLM に抽出させない（C3） |
 | 3. ガバナンスの機械的強制 | ✅ | SoD は RequestContext から（C1、C4）。トークンは単回消費・`compare_digest`・非出力。台帳は追記専用・整合性検証あり（C5）。越境は 404。commit は Agent API が高々 1 回を強制（C2） |
 | 4. 契約は FastAPI が正本 | ✅ | 新エンドポイントはすべて services/api の Pydantic モデル。TS は生成型に `satisfies` で結び付けた Zod で検証。生成物をコミットし CI で差分検査（C19）。Python サービス間の import なし。`workflows.ts` は Inngest を import しない（テストで検査） |
 | 5. 型の厳格さと金額表現 | ✅ | `MoneyStr` を文字列入力のみに制限（数値 JSON を拒否）。TS は `string` のまま運ぶ。`as` キャストを使わず Zod で検証。Pyright strict、Biome `noExplicitAny` |
-| 6. テスト規律 | ✅ | テストファースト、非空虚性の確認、ブランチ 80% の下限を services/api と Worker・Web の業務ロジックに設定、hermetic、スキップ 0 を pytest と Vitest の両方で強制、手動実行用は `NOT_RUN` を記録（C18、C19）。Constitution の Deferred Items（カバレッジ下限、`gate` タスク）を本 spec で解消 |
+| 6. テスト規律 | ✅ | テストファースト、非空虚性の確認、ブランチ 80% の下限を services/api・services/doc と Worker・Web の業務ロジックに設定、hermetic、スキップ 0 を pytest と Vitest の両方で強制、手動実行用は `NOT_RUN` を記録（C18、C19）。Constitution の Deferred Items（カバレッジ下限、`gate` タスク）を本 spec で解消 |
 | 7. ローカル完結 | ✅ | クラウドキー不要。ローカル LLM の宛先は設定検証で `127.0.0.1` に限定。RAM プロファイルの上限をエラーで強制。Docker の `mem_limit` 合計 1344 MiB（Inngest 追加分は Postgres を 512m に下げて吸収）。ToolOutput のみ |
 | 8. 最新安定版と継続的診断 | ⚠️ | Inngest を v4 最新へ。新規依存は plan に記載済み。インフラの新規構築は docker compose への Inngest Dev Server 追加のみ（本 plan で提案）。**承認が要る点**: Inngest Dev Server のコンテナ追加は「インフラの新規構築」に当たり得るため、plan 承認をもって追加の承認とする |
 | 9. 二重保守の排除と履歴保全 | ✅ | merge commit 運用を CONTRIBUTING.md に記載。業務ドメイン固有ロジックを入れない（金額は申告値、ルールは既存の汎用 2 種のみ） |
-| 10. 品質ゲートと人の承認 | ⚠️ | `mise run gate` を新設し CI と同じ検査を実行。ゲートジョブで集約。spec.json の requirements は plan 生成前に承認済みで、本 plan の `-y` による新たな自動承認は発生していない。2026-12-31 に requirements を改訂したため、改訂後の内容は人の再承認が必要である。憲章 10 が求める「requirements の人による承認」は、承認者が人であることを利用者が確認した時点で満たされる（未確認の場合は `/sdd-tasks` の前に確認する） |
+| 10. 品質ゲートと人の承認 | ✅ | `mise run gate` を新設し CI と同じ検査を実行。ゲートジョブで集約。spec.json の requirements は plan 生成前に承認済みで、本 plan の `-y` による新たな自動承認は発生していない。2026-12-31 に改訂した requirements は、同日に利用者が承認した |
 
 **要件文言からの逸脱**（憲章 Governance「Exceptions」に従い、人の承認を求める）:
 
@@ -1072,4 +1081,4 @@ tasks.md の `_Boundary:_` はこの表のパスだけを対象にする。こ�
 | 16.8 | C21 |
 | 16.9 | C21 |
 
-非機能要件: Performance（180 秒以内、p95 200 ms）と Resource（ピーク 15.5 GB）は手動実行用の `measure-nfr`（C18）で計測して機械判定する。結合テスト 5 分以内は C17。Resource は C20、Security は C1・C4・C7・C11・C15、Compliance は C14、Reliability は C2・C16、Accessibility は C15、Maintainability は C19、Portability は C20（MLX のみ macOS 限定）。
+非機能要件: Performance（180 秒以内、p95 200 ms）と Resource（ピーク 15.5 GB）は手動実行用の `measure-nfr`（C18）で計測して機械判定する。結合テスト 5 分以内は C17。Resource は C20、Security は C1・C4・C7・C11・C15、Compliance は C14、Reliability は C2・C16、Accessibility は C15、Maintainability は C19、Portability は C20（MLX のみ macOS 限定）と C18（前提検査と計測の macOS / Linux 対応）、C21（Linux / WSL2 の手順）。ゲートと結合テストは CI の `ubuntu-latest` で確認する。

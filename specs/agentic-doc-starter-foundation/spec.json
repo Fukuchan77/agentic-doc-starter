@@ -1,12 +1,12 @@
 {
   "feature_name": "agentic-doc-starter-foundation",
   "language": "ja",
-  "phase": "plan-generated",
+  "phase": "tasks-generated",
   "created_at": "2026-12-30T09:35:25Z",
-  "updated_at": "2026-12-30T12:00:00Z",
+  "updated_at": "2026-12-31T01:30:16Z",
   "approvals": {
     "requirements": { "generated": true, "approved": true },
     "design": { "generated": true, "approved": true },
-    "tasks": { "generated": false, "approved": false }
+    "tasks": { "generated": true, "approved": false }
   }
 }

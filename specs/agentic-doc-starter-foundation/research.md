@@ -61,8 +61,9 @@ Extension（既存の骨組みを縦串で接続）+ 外部依存の追加を伴
   - `DoclingNodeParser` はチャンクの `meta.export_json_dict()` を `node.metadata` に入れる。ここに `doc_items[].prov[]`（`page_no`、`bbox{l,t,r,b,coord_origin}`、`charspan`）が含まれる。ページ寸法は含まれない。
   - ページ寸法は `DoclingDocument.pages[page_no].size{width,height}` にある。`DoclingReader(export_type=JSON)` の出力本文は DoclingDocument の JSON なので、そこから寸法を得られる。
   - `BoundingBox.to_top_left_origin(page_height)` で左上原点に揃え、幅・高さで割れば 0〜1 に正規化できる（docling-core の DocLang 変換も同じ計算）。
-  - バックエンドごとに provenance の有無が異なる。PDF・HTML・PPTX・XLSX は `ProvenanceItem` を作るが、DOCX（`msword_backend.py`、`docx/`）と CSV（`csv_backend.py`）は作らない（grep で 0 件）。
-- **Decision（2026-12-30 の plan 検証で改訂）**: DOCX・CSV は許可形式から外す（要件 1.1・3.2 を改訂）。`grounding.py` は `doc_items[].prov[]` とページ寸法から正規化 bbox を作る。座標を持たない項目では架空の座標を作らない。
+  - バックエンドごとに provenance の有無が異なる。PDF・PPTX・XLSX は `ProvenanceItem` を作るが、DOCX（`msword_backend.py`、`docx/`）と CSV（`csv_backend.py`）は作らない（grep で 0 件）。HTML はコード上は作るが、`render_page`（既定 False、ヘッドレスブラウザで描画）を有効にしたときだけで、標準設定では `prov` もページ寸法も空になる（2026-12-31 に実際に変換して確認）。
+  - XLSX の座標はセル番号が単位で、連続した表ごとに 1 つの範囲になる。ページはシート、ページ寸法は A1 から最終セルまでの列数・行数（2 表のシートで `(0,0,3,3)` と `(5,7,7,10)`、寸法 `(7,10)`。2026-12-31 に確認）。PPTX は図形ごとの範囲を返す。
+- **Decision（2026-12-30 の plan 検証と 2026-12-31 の tasks 検証で改訂）**: DOCX・CSV・HTML は許可形式から外す（要件 1.1・3.2 を改訂）。`grounding.py` は `doc_items[].prov[]` とページ寸法から正規化 bbox を作る。座標を持たない項目では架空の座標を作らない。
 - **Decision（当初案、廃止）**: 座標を持たない形式では架空の座標を作らず、証憑座標 0 件として返す（Worker が `EVIDENCE_UNAVAILABLE` で終了する）。DOCX・CSV が縦串を通らないことを既知の制限として明記する。
 - **Evidence**: `services/doc/.venv/.../llama_index/node_parser/docling/base.py`（`metadata = chunk.meta.export_json_dict()`）、Context7 `/docling-project/docling-core`（`ProvenanceItem`、`PageItem`、`BoundingBox.to_top_left_origin`、`DocMeta.doc_items`）、`grep -c "ProvenanceItem\|prov=" docling/backend/*.py`。
 
@@ -95,7 +96,7 @@ Extension（既存の骨組みを縦串で接続）+ 外部依存の追加を伴
 
 - **Question**: 要件 3.3（内容から判定した形式と拡張子の一致）に何を使うか。
 - **Findings**: `filetype 1.2.0`（MIT、作者はスペイン）が Document Service の `uv.lock` に推移的依存として既にある。PDF と OOXML（DOCX/PPTX/XLSX）をマジックバイトで判定できる。HTML と CSV はテキスト形式なので判定できない。
-- **Decision**: `filetype` を直接依存に昇格する（対象は PDF・OOXML・HTML）。HTML は「UTF-8 として復号でき、NUL バイトを含まない」ことを確認し、さらに先頭 1 KiB に `<html` か `<!doctype html` を含むことを確認する（CSV は許可形式から外したため対象外）。
+- **Decision**: `filetype` を直接依存に昇格する（対象は PDF・PPTX・XLSX）。PPTX・XLSX は ZIP かどうかではなく個別の形式まで判定し、改名した DOCX や単なる ZIP を拒否する。HTML と CSV は許可形式から外したため、内容判定をしない。
 - **Evidence**: `services/doc/uv.lock:696-697`。
 
 ### Python 依存の脆弱性監査
@@ -129,9 +130,11 @@ Extension（既存の骨組みを縦串で接続）+ 外部依存の追加を伴
 | `@inngest/test`（tests/integration、apps/worker dev） | 1.0.0 | Inngest のテスト用エンジン | Apache-2.0 | なし | 2 | Inngest Inc.（米国）/ `github.com/inngest/inngest-js` | npm、peer `inngest ^4.0.0`、2026-03-25 公開 |
 | `@azure/storage-blob`（apps/web、apps/worker） | 12.34.0 | Azurite / Azure Blob への保存・取得 | MIT | なし | 15 | Microsoft（米国）/ `github.com/Azure/azure-sdk-for-js` | npm、2026-09-24 公開 |
 | `@playwright/test`（apps/web dev） | 1.66.1 | 手動実行用ブラウザ E2E | Apache-2.0 | なし（ブラウザ本体は `playwright install` で明示取得） | 1 | Microsoft（米国）/ `github.com/microsoft/playwright` | npm、2026-12-17 公開 |
-| `@vitest/coverage-v8`（ルート dev） | 4.1.12 | TS のブランチカバレッジ（vitest 4.1.12 と一致） | MIT | なし | 10 | Vitest チーム（OSS）/ `github.com/vitest-dev/vitest` | npm |
+| `@vitest/coverage-v8`（ルート dev） | 5.1.2 | TS のブランチカバレッジ（vitest 5.1.2 と一致） | MIT | なし | 10 | Vitest チーム（OSS）/ `github.com/vitest-dev/vitest` | npm |
 | `filetype`（services/doc） | 1.2.0（推移的依存を直接依存へ） | 内容形式判定 | MIT | —（純 Python wheel） | 0 | Tomas Aparicio（スペイン）/ `github.com/h2non/filetype.py` | `services/doc/uv.lock:696`、`.venv` の METADATA |
 | `pypdfium2`（services/doc dev） | 5.16.1（推移的依存を dev に明示） | 結合テスト用の軽量 PDF パーサ | BSD-3-Clause / Apache-2.0（同梱 PDFium は BSD-3-Clause） | —（ビルド済み wheel。PDFium バイナリを同梱） | 0 | pypdfium2-team / `github.com/pypdfium2-team/pypdfium2`（PDFium は Google、米国） | `services/doc/uv.lock:2192`、`.venv` の METADATA |
+| `python-pptx`（services/doc dev） | 1.0.2（推移的依存を dev に明示） | テスト用 PPTX の生成 | MIT | —（純 Python wheel） | 4 | `github.com/scanny/python-pptx`（OSS） | `services/doc/uv.lock:2307`、`.venv` の METADATA |
+| `openpyxl`（services/doc dev） | 3.1.5（推移的依存を dev に明示） | テスト用 XLSX の生成 | MIT | —（純 Python wheel） | 1 | `foss.heptapod.net/openpyxl/openpyxl`（OSS） | `services/doc/uv.lock:1790`、`.venv` の METADATA |
 | `inngest/inngest` イメージ（docker compose） | v1.60.0 | ローカル Dev Server（`127.0.0.1` のみ、非公開運用） | SSPL-1.0（Inngest Inc.、2022。3 年後に Apache-2.0 へ移行）。未改変の実行はローカル開発で許可されるが、第三者へのサービス提供は SSPL 第 13 条の対象 | — | — | Inngest Inc.（米国）/ Docker Hub 公式 | Docker Hub、2026-12-24。ライセンスは `github.com/inngest/inngest` LICENSE で確認（2026-12-30）。固定するのは digest（`v1.60.0` のタグを digest に固定して記録する） |
 
 npm の 5 件は `pnpm view <pkg>@<ver> license repository.url scripts` で確認した（2026-12-30）。preinstall・install・postinstall はいずれも定義がなく、`strictDepBuilds` の許可追加は要らない。Direct deps は `pnpm view <pkg>@<ver> dependencies` の件数。Dev Server イメージのライセンスは実装時に確認し、問題があれば reviewed-decisions に記録する。
@@ -195,7 +198,7 @@ npm の 5 件は `pnpm view <pkg>@<ver> license repository.url scripts` で確�
 ## Risks & open questions
 
 - ✅ 要件 4.8 の保証範囲 — 決定済み（2026-12-31）: 承認はすべてのジョブで必須なので、指示文は HITL 判定を変えない。指示に従うフェイクモデルで検証し、実モデルでの挙動（分類・要約への影響）は手動実行用テスト（Ollama/MLX）で確認する。
-- ✅ DOCX と CSV は Docling が座標を出さない — 決定済み（2026-12-30、plan 検証で推奨案を採用）: 許可形式から外し、投入時に 415 とする。座標の推定は次 spec。
+- ✅ DOCX・CSV・HTML は Docling が標準設定で座標を出さない — 決定済み（DOCX・CSV は 2026-12-30、HTML は 2026-12-31）: 許可形式から外し、投入時に 415 とする。座標の推定は次 spec。
 - ✅ 承認イベントの取りこぼし — 決定済み（2026-12-30、plan 検証）: 二段構えの待機をやめ、1 時間ごとの周回で台帳を確認する。検知遅延の上限は 1 時間。
 - ⚠️ Docling の実パイプライン（レイアウトモデル）は CI で動かない — mitigation: CI はテスト用の pypdfium2 パーサで縦串を検証し、実 Docling はブラウザ E2E（手動実行用）で通す。
 - ⚠️ Inngest v4 への移行で、`connect()` の import 先・型付きイベントの API が想定と違う可能性 — mitigation: 実装の最初のタスクで Context7 と型定義を確認し、違えば plan.md を改訂する。

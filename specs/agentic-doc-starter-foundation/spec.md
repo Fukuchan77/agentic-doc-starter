@@ -27,6 +27,13 @@
 - Q: 証憑本文の指示文で LLM が信頼度を上げ、HITL を省かせる経路をどう扱うか？ → A: 承認を省く経路を設けない。すべてのジョブで HITL を必須とする（4.5、4.8）。信頼度と承認閾値チェックは承認者への参考情報にする（4.12）。金額は起票者の申告値で証憑と照合しないため、合計額を条件にした省略も行わない（2026-12-31、レビュー反映）。
 - Q: Docling が証憑座標を出さない DOCX・CSV をどう扱うか？ → A: 本 spec の許可形式から外す（1.1、3.2）。投入時に 415 で拒否する。座標の推定による対応は次 spec で検討する。
 
+### Session 2026-12-31（tasks 検証での決定）
+
+- Q: Docling が標準設定では証憑座標を出さない HTML をどう扱うか？ → A: DOCX・CSV と同じく許可形式から外し、PDF・PPTX・XLSX の 3 種にする（1.1、3.2）。投入時に 415 で拒否する。座標を得るためのヘッドレスブラウザ依存は追加しない。
+- Q: XLSX の座標が PDF・PPTX より粗い（表ごとに 1 つの範囲、単位はセル番号）ことをどう扱うか？ → A: 許可形式に残し、既知の制限として文書化する（16.2）。
+- Q: 2026-12-31 に改訂した要件（全ジョブの承認必須化、1.1、1.12、3.2、4.5、4.8、4.12、4.13、9.6、14.1、14.3）を承認するか？ → A: 承認する（利用者が確認）。
+- Q: 判断は台帳に記録されたが、判断イベントが Worker に届かない場合をどう扱うか？ → A: 台帳を正とする（2.8、2.10、2.11）。イベントは早く気づくための合図で、届かなくても待機中の台帳確認で判断を拾う。期限切れにするのは、期限までに台帳へ判断が記録されなかったときだけにする。
+
 ## Scope
 
 - **In scope**: web → worker → services/doc → services/api → HITL 承認 → 監査台帳の縦串 E2E（スタブ解消）、CI・ポリシーガード（forbid-model-ids / check-origin-policy）・セキュリティ自動診断、ADR・constitution、RequestContext 抽象 + 開発用スタブ認証（SoD は context から判定）、analyze の LLM 呼び出し（ToolOutput、失敗時は manual_review + HITL 必須、テストはフェイクモデル）
@@ -65,7 +72,7 @@
 
 **Acceptance Criteria**
 
-1.1 WHEN 起票者が対応形式（PDF / PPTX / XLSX / HTML）かつ 20 MiB 以下のファイルを投入する, THE Web BFF SHALL ファイルを Blob ストレージに保存し、SHA-256 を算出し、新規 `job_id`（UUID）を採番して `job/requested` イベントを発行し、202 と `job_id` を返す。
+1.1 WHEN 起票者が対応形式（PDF / PPTX / XLSX）かつ 20 MiB 以下のファイルを投入する, THE Web BFF SHALL ファイルを Blob ストレージに保存し、SHA-256 を算出し、新規 `job_id`（UUID）を採番して `job/requested` イベントを発行し、202 と `job_id` を返す。
 1.2 IF 投入ファイルの拡張子が許可リスト外である, THEN THE Web BFF SHALL 415（エラーコード `UNSUPPORTED_FILE_TYPE`）を返し、保存もイベント発行も行わない。
 1.3 IF 投入ファイルが 20 MiB を超える, THEN THE Web BFF SHALL 413（エラーコード `FILE_TOO_LARGE`）を返し、保存もイベント発行も行わない。
 1.4 IF 投入リクエストが共有スキーマ検証に失敗する（空ファイル・必須項目欠落を含む）, THEN THE Web BFF SHALL 400（エラーコード `INVALID_JOB_PAYLOAD`）と問題箇所の一覧を返す。
@@ -91,10 +98,10 @@
 2.5 IF 解析結果の本文が 200,000 文字を超える, THEN THE Worker SHALL ジョブを失敗コード `DOCUMENT_TEXT_TOO_LONG` で終了する。
 2.6 WHEN parse が完了する, THE Worker SHALL 起票者の RequestContext を伝播して Agent API に分析を依頼する。
 2.7 WHEN 分析が完了する, THE Worker SHALL `job/approval.decided` イベント（`jobId` 一致）を最大 7 日間待機する。
-2.8 WHEN 承認イベントを受信する, THE Worker SHALL 当該ジョブの `approved` 台帳エントリが Agent API に存在することを確認してから commit を実行する。
+2.8 WHEN 承認イベントを受信する、または待機中の定期的な台帳確認で承認の記録を見つける, THE Worker SHALL 当該ジョブの `approved` 台帳エントリが Agent API に存在することを確認してから commit を実行する。
 2.9 IF 承認イベントに対応する `approved` 台帳エントリが存在しない, THEN THE Worker SHALL commit を実行せず、ジョブを失敗コード `LEDGER_ENTRY_MISSING` で終了する。
-2.10 WHEN 却下イベントを受信する, THE Worker SHALL commit を実行せずジョブを `rejected` で終了する。
-2.11 IF 7 日以内に判断イベントを受信しない, THEN THE Worker SHALL commit を実行せずジョブを `expired` で終了する。
+2.10 WHEN 当該ジョブの `rejected` 台帳エントリを確認する（却下イベントの受信時、または待機中の定期的な台帳確認時）, THE Worker SHALL commit を実行せずジョブを `rejected` で終了する。
+2.11 IF 承認待ちの開始から 7 日以内に当該ジョブの判断が台帳に記録されない, THEN THE Worker SHALL commit を実行せずジョブを `expired` で終了する。
 2.12 THE Worker SHALL 提案の内容にかかわらず、当該ジョブの `approved` 台帳エントリなしに commit を実行しない。
 2.13 IF ステップが 3 回の再試行後も失敗する, THEN THE Worker SHALL ジョブを失敗コードとメッセージつきの `failed` で終了する。
 2.14 THE Worker SHALL 同一 `jobId` に対する commit の副作用を、ステップ再試行やイベント再配信があっても高々 1 回に限る。
@@ -107,7 +114,7 @@
 **Acceptance Criteria**
 
 3.1 WHEN 許可形式の有効なファイルをアップロードされる, THE Document Service SHALL サニタイズ済みファイル名、SHA-256、`chunk_count`、および各チャンクの `node_id`・本文・証憑座標（ページ番号、0〜1 に正規化したバウンディングボックス、500 文字以内の抜粋）を返す。
-3.2 IF 拡張子が許可リスト（`.pdf` `.pptx` `.xlsx` `.html`）にない, THEN THE Document Service SHALL 415 を返す。
+3.2 IF 拡張子が許可リスト（`.pdf` `.pptx` `.xlsx`）にない, THEN THE Document Service SHALL 415 を返す。
 3.3 IF ファイル内容から判定した形式が拡張子と一致しない, THEN THE Document Service SHALL 415 を返し、解析を実行しない。
 3.4 IF アップロードサイズが `DOC_MAX_UPLOAD_BYTES`（既定 20 MiB）を超える, THEN THE Document Service SHALL 413 を返し、上限 + 1 バイトを超えて読み込まない。
 3.5 THE Document Service SHALL クライアント指定のファイル名をファイルシステム上のパスに使わず、一時ディレクトリに保存したファイルを成功・失敗を問わずリクエスト終了時に削除する。
@@ -333,7 +340,7 @@ _注: 現行の `forbid-model-ids.sh` は、`.ts`/`.tsx`/`.py` に限り、`=` �
 **Acceptance Criteria**
 
 16.1 THE リポジトリ SHALL 利用者向けの README に、セットアップ、主要な `mise run` タスク、サービス構成、ローカル LLM の切替方法を記載する。
-16.2 THE リポジトリ SHALL 既知の制限（台帳と消費済みトークンの非永続化、開発用スタブ認証、Ollama の構造化出力制約、MLX の排他利用）を、文書に明記する。
+16.2 THE リポジトリ SHALL 既知の制限（台帳と消費済みトークンの非永続化、開発用スタブ認証、受け付けない文書形式とその理由、XLSX の証憑座標の粗さ、Ollama の構造化出力制約、MLX の排他利用）を、文書に明記する。
 16.3 THE リポジトリ SHALL 主要な設計判断（TypeScript 二層構成、Inngest 採用、サービス別 `uv.lock`、`turbo.json` 不採用、merge commit 運用、InMemory 台帳）を ADR として、判断理由と見直し条件つきで `docs/adr/` に記録する。
 16.4 THE リポジトリ SHALL リポジトリ憲章（`.sdd/memory/constitution.md`）に、オリジン限定、型の厳格さ、金額の 10 進文字列、テスト規律の原則を記載する。
 16.5 THE リポジトリ SHALL 脅威モデルとレビュー済み判断（`.sdd/security/threat-model.md`、`.sdd/security/reviewed-decisions.md`）を備え、少なくとも次の脅威を扱う: なりすまし承認、承認トークン再利用、台帳改ざん、証憑本文によるプロンプト注入、悪意あるアップロード、テナント越境。
@@ -359,7 +366,7 @@ _注: 現行の `forbid-model-ids.sh` は、`.ts`/`.tsx`/`.py` に限り、`=` �
 ## Out of Scope / Future Work
 
 - 監査台帳・消費済みトークン・ジョブ状態の永続化（Postgres append-only、`packages/db`、Drizzle マイグレーション）— 次 spec
-- DOCX・CSV の受け付け（Docling が証憑座標を出さないため、座標の推定方式とあわせて検討）— 次 spec
+- DOCX・CSV・HTML の受け付け（Docling が標準設定では証憑座標を出さないため、座標の推定方式とあわせて検討）— 次 spec
 - SSE によるリアルタイム進捗配信の実装（スキーマ契約のみ本 spec）— 次 spec
 - `packages/evals`（PR 評価・Nightly 評価、Golden Dataset）— 次 spec
 - Entra ID（OIDC/JWT）、RBAC/ABAC、テナント別 RLS、Cedar 等の権限マトリクス — Enterprise 移管後
