@@ -8,8 +8,8 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "typecheck": "echo '[@starter/service-clients] source-only package: no sources to check yet'",
-    "test": "vitest run --passWithNoTests"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@azure/storage-blob": "12.34.0",
