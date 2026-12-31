@@ -7,25 +7,29 @@ from typing import TYPE_CHECKING
 import pytest
 from docling.datamodel.base_models import InputFormat
 from fastapi.testclient import TestClient
-from llama_index.core.schema import TextNode
 
 from app.config import DocSettings
 from app.main import create_app, get_parser
-from app.parsing import DocumentParsingError, build_document_converter
+from app.parsing import (
+    DocumentParsingError,
+    ParsedChunk,
+    ParsedDocument,
+    build_document_converter,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from llama_index.core.schema import BaseNode
-
 
 class _FakeParser:
-    def parse(self, path: Path) -> list[BaseNode]:
-        return [TextNode(id_="node-1", text=f"Parsed {path.name}")]
+    def parse(self, path: Path) -> ParsedDocument:
+        return ParsedDocument(
+            chunks=[ParsedChunk(node_id="node-1", text=f"Parsed {path.name}", evidence=[])]
+        )
 
 
 class _UnreachableParser:
-    def parse(self, path: Path) -> list[BaseNode]:
+    def parse(self, path: Path) -> ParsedDocument:
         msg = f"parser must not run for {path.suffix}"
         raise AssertionError(msg)
 
@@ -78,7 +82,7 @@ def test_parse_accepts_pdf_with_fake_parser() -> None:
 
 
 class _FailingParser:
-    def parse(self, path: Path) -> list[BaseNode]:
+    def parse(self, path: Path) -> ParsedDocument:
         msg = f"cannot open {path}"
         raise DocumentParsingError(msg)
 

@@ -17,20 +17,12 @@ from app.parsing import (
     DoclingDocumentParser,
     DocumentParser,
     DocumentParsingError,
+    ParsedChunk,
     build_chunker,
     build_document_converter,
 )
 
 _logger = logging.getLogger(__name__)
-
-
-class ParsedChunk(BaseModel):
-    """Structured text chunk returned by services/doc."""
-
-    model_config = ConfigDict(frozen=True)
-
-    node_id: str
-    text: str
 
 
 class ParseDocumentResponse(BaseModel):
@@ -97,7 +89,7 @@ def create_app() -> FastAPI:
             staged_path = Path(tmp_dir) / f"document{suffix}"
             staged_path.write_bytes(raw_bytes)
             try:
-                nodes = parser.parse(staged_path)
+                parsed = parser.parse(staged_path)
             except DocumentParsingError as exc:
                 # The exception text can contain the staged temp path; log its type only.
                 _logger.warning("document parse failed: %s", type(exc.__cause__ or exc).__name__)
@@ -106,12 +98,11 @@ def create_app() -> FastAPI:
                     detail="DOCUMENT_PARSE_FAILED",
                 ) from exc
 
-        chunks = [ParsedChunk(node_id=node.node_id, text=node.get_content()) for node in nodes]
         return ParseDocumentResponse(
             filename=safe_name,
             sha256=digest,
-            chunk_count=len(chunks),
-            chunks=chunks,
+            chunk_count=len(parsed.chunks),
+            chunks=parsed.chunks,
         )
 
     return application

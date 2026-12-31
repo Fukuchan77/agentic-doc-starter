@@ -52,7 +52,7 @@ class DocSettings(BaseSettings):
     local_ram_profile: Literal["16gb", "24gb"] = "16gb"
     doc_max_concurrency: int = Field(default=1, ge=1)
 
-    chunk_strategy: Literal["hybrid", "hierarchical"] = "hybrid"
+    chunk_strategy: Literal["hybrid"] = "hybrid"
     embedding_backend: Literal["hf_local", "ollama"] = "hf_local"
     embedding_model: str = "ibm-granite/granite-embedding-311m-multilingual-r2"
     chunk_max_tokens: int = Field(default=1024, ge=128, le=8192)

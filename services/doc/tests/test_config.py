@@ -205,3 +205,11 @@ def test_get_doc_settings_returns_defaults() -> None:
     assert settings.embedding_backend == "hf_local"
     assert settings.doc_max_concurrency == 1
     assert settings.local_ram_profile == "16gb"
+
+
+def test_chunk_strategy_accepts_only_hybrid() -> None:
+    accepted = DocSettings(chunk_strategy="hybrid")
+    assert accepted.chunk_strategy == "hybrid"
+
+    with pytest.raises(ValidationError):
+        DocSettings(chunk_strategy="hierarchical")  # pyright: ignore[reportArgumentType] - testing invalid runtime input
