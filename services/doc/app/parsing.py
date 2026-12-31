@@ -28,17 +28,14 @@ if TYPE_CHECKING:
 
     from app.config import DocSettings
 
-SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(
-    {".pdf", ".docx", ".pptx", ".xlsx", ".html", ".csv"}
-)
+# Only formats for which Docling reports page coordinates: approvers need the evidence location.
+# DOCX, CSV and HTML yield none (see docs/known-limitations.md).
+SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".pdf", ".pptx", ".xlsx"})
 
 _ALLOWED_FORMATS: list[InputFormat] = [
     InputFormat.PDF,
-    InputFormat.DOCX,
     InputFormat.PPTX,
     InputFormat.XLSX,
-    InputFormat.HTML,
-    InputFormat.CSV,
 ]
 
 

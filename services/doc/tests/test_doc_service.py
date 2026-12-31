@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+from docling.datamodel.base_models import InputFormat
 from fastapi.testclient import TestClient
 from llama_index.core.schema import TextNode
 
+from app.config import DocSettings
 from app.main import create_app, get_parser
-from app.parsing import DocumentParsingError
+from app.parsing import DocumentParsingError, build_document_converter
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,16 +24,42 @@ class _FakeParser:
         return [TextNode(id_="node-1", text=f"Parsed {path.name}")]
 
 
-def test_parse_rejects_unsupported_extension() -> None:
+class _UnreachableParser:
+    def parse(self, path: Path) -> list[BaseNode]:
+        msg = f"parser must not run for {path.suffix}"
+        raise AssertionError(msg)
+
+
+# DOCX, CSV and HTML are refused because Docling reports no page coordinates for them.
+@pytest.mark.parametrize("extension", [".exe", ".docx", ".csv", ".html"])
+def test_parse_rejects_unsupported_extension(extension: str) -> None:
+    application = create_app()
+    application.dependency_overrides[get_parser] = _UnreachableParser
+    client = TestClient(application)
+
+    response = client.post(
+        "/api/v1/parse",
+        files={"file": (f"document{extension}", b"content", "application/octet-stream")},
+    )
+    assert response.status_code == 415
+
+
+@pytest.mark.parametrize("extension", [".pdf", ".pptx", ".xlsx"])
+def test_parse_accepts_supported_extension(extension: str) -> None:
     application = create_app()
     application.dependency_overrides[get_parser] = _FakeParser
     client = TestClient(application)
 
     response = client.post(
         "/api/v1/parse",
-        files={"file": ("malware.exe", b"MZ...", "application/octet-stream")},
+        files={"file": (f"document{extension}", b"content", "application/octet-stream")},
     )
-    assert response.status_code == 415
+    assert response.status_code == 200
+
+
+def test_converter_allows_only_the_supported_formats() -> None:
+    converter = build_document_converter(DocSettings())
+    assert set(converter.allowed_formats) == {InputFormat.PDF, InputFormat.PPTX, InputFormat.XLSX}
 
 
 def test_parse_accepts_pdf_with_fake_parser() -> None:
