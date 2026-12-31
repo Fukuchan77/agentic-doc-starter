@@ -19,9 +19,9 @@ with an empty Task column, is a coverage gap. `DES-C#` = plan component C#.
 | REQ-010 | DES-C14, DES-C19 | T-14.1, T-14.2, T-14.4 |  |  |
 | REQ-011 | DES-C9, DES-C19, DES-C20 | T-2.1, T-8.1, T-14.3 |  |  |
 | REQ-012 | DES-C19, DES-C21 | T-2.1, T-8.1, T-8.5, T-14.4, T-14.5, T-14.6, T-16.4, T-17.1 |  |  |
-| REQ-013 | DES-C19 | T-1.2, T-14.3, T-14.5, T-14.6 |  |  |
+| REQ-013 | DES-C19 | T-1.2, T-14.3, T-14.5, T-14.6 | T-1.2: 設定のみ（`pnpm install --frozen-lockfile`、`uv lock --check`） | T-1.2: c3a41cd |
 | REQ-014 | DES-C17, DES-C19 | T-13.1, T-13.2, T-13.3, T-13.4, T-14.4, T-14.5, T-17.1 |  |  |
-| REQ-015 | DES-C18, DES-C19 | T-1.1, T-14.4, T-15.1, T-15.2, T-15.3, T-15.4, T-17.2 |  |  |
+| REQ-015 | DES-C18, DES-C19 | T-1.1, T-14.4, T-15.1, T-15.2, T-15.3, T-15.4, T-17.2 | T-1.1: `git check-ignore`（テストファイルなし） | T-1.1: 760b402 |
 | REQ-016 | DES-C21 | T-16.1, T-16.2, T-16.3, T-16.4, T-17.1 |  |  |
 
 ## Gaps

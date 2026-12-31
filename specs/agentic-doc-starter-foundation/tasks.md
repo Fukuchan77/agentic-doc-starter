@@ -19,14 +19,14 @@ _Depends:_ none
 _Requirements:_ 13.6, 13.9, 15.10
 _Traces:_ REQ-013, REQ-015, DES-C19
 
-- [ ] 1.1 (P) ignore 規則を確定する（`apps/web/src/lib/` を追跡対象にし、手動実行の結果ディレクトリを無視する）
+- [x] 1.1 (P) ignore 規則を確定する（`apps/web/src/lib/` を追跡対象にし、手動実行の結果ディレクトリを無視する）
   _Boundary:_ `.gitignore`
   _Depends:_ none
   _Requirements:_ 15.10
   _Traces:_ REQ-015, DES-C18
   _Done when:_ `git check-ignore apps/web/src/lib/ai/registry.ts` が終了コード 1（無視されない）を返す; `git check-ignore manual-results/20261230T000000Z-ollama.md` が終了コード 0（無視される）を返す
   _Prove:_ lib が無視されない → `/lib/` を `lib/` に戻す; manual-results が無視される → `manual-results/` の行を消す
-- [ ] 1.2 (P) 新規依存と pnpm の厳格設定を導入する（設定のみ。振る舞いは後続タスクが持つ）
+- [x] 1.2 (P) 新規依存と pnpm の厳格設定を導入する（設定のみ。振る舞いは後続タスクが持つ）
   _Boundary:_ `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package.json`, `apps/web/package.json`, `packages/service-clients/package.json`, `services/doc/pyproject.toml`, `services/doc/uv.lock`, `services/api/pyproject.toml`, `services/api/uv.lock`, `mise.toml`
   _Depends:_ none
   _Requirements:_ 13.6, 13.9
@@ -36,7 +36,9 @@ _Traces:_ REQ-013, REQ-015, DES-C19
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- `git check-ignore` は追跡済みのファイルを常に「無視されない」と返す。`apps/web/src/lib/` の規則の後戻りは `git check-ignore --no-index` でしか検出できない。
+- `mise run test:scripts` は `scripts/tests` ができるまで終了コード 4 で失敗する。`ci` には含めていない。
+- `scripts/tests` の pytest は `services/api/pyproject.toml` の設定（警告のエラー化、カバレッジ下限）を読まない。必要なら `mise.toml` のタスク側で指定する。
 
 ## 2. Agent API：設定・アクセスガード・エラー応答
 
