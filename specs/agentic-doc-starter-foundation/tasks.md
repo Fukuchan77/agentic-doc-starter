@@ -462,13 +462,13 @@ _Traces:_ REQ-014, DES-C17
 
 _Boundary:_ `scripts/`, `mise.toml`, `biome.json`, `package.json`, `docker-compose.yml`, `.env.example`, `.gitleaks.toml`, `.github/`
 _Depends:_ 9
-_Requirements:_ 8.3, 9.9, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 11.1, 11.2, 11.6, 11.7, 11.8, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.9, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.7, 13.8, 14.8, 14.9, 15.2
+_Requirements:_ 8.3, 9.9, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 11.1, 11.2, 11.6, 11.7, 11.8, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.9, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.7, 13.8, 14.8, 14.9, 15.2
 _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, DES-C14, DES-C19, DES-C20
 
 - [x] 14.1 (P) `forbid-model-ids.sh` の検出範囲を広げ、違反例のテストを書く
-  _Boundary:_ `scripts/forbid-model-ids.sh`, `scripts/tests/test_forbid_model_ids.py`
+  _Boundary:_ `scripts/forbid-model-ids.sh`, `scripts/tests/test_forbid_model_ids.py`, `scripts/tests/test_model_entry_points.py`, `services/api/pyproject.toml`, `services/api/app/llm/factory.py`, `biome.json`
   _Depends:_ 1.2
-  _Requirements:_ 10.1, 10.6, 10.7
+  _Requirements:_ 10.1, 10.6, 10.7, 10.8, 10.9
   _Traces:_ REQ-010, DES-C14
   _Done when:_ `--root <dir>` の一時ディレクトリで、`apps/x/a.ts` に `const m = "granite4.2:8b";`、`const m = 'granite4.2:8b';`、`` const m = `granite4.2:8b`; ``、`apps/x/b.mts` に同様の代入、`services/x/c.py` に `MODEL = "gpt-5-mini"`、`services/x/d.json` に `{"model": "claude-sonnet"}`、`services/x/e.yaml` に `model: gemini-pro`、`services/x/f.toml` に `model = "gpt-5"` を置くと、それぞれ終了コード 1 で当該ファイル名と行を出力する; 違反のない一時ディレクトリは終了コード 0 で `OK` を出力する; 除外パス（`packages/config/src/model-allowlist.ts`、`services/api/app/config/settings.py`、`services/doc/app/config.py`、`**/tests/**`、`*.spec.ts`、`packages/schemas/src/generated/`、`pnpm-lock.yaml`、`uv.lock`、`node_modules`）に同じ違反を置いても終了コード 0; 除外ごとにスクリプト内のコメントに理由が書かれている（除外パターンの数とコメント行の数が対応する）; 実リポジトリで終了コード 0
   _Prove:_ 二重引用符の検出 → 二重引用符を対象から外す; 単一引用符 → 同上; バッククォート → 同上; `.mts` → 拡張子を外す; JSON → `.json` を外す; YAML → `.yaml` を外す; TOML → `.toml` を外す; 除外の効果 → 除外を外す（除外パスのテストが赤になる）; 失敗時の出力 → 出力を空にする
@@ -511,7 +511,10 @@ _Traces:_ REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015
 ### Implementation Notes
 
 - 14.1 `MODEL_FAMILIES` を `gemini-[a-z0-9]` および許可済み Embedding ファミリーに拡張し、`CODE_PATTERN`（引用符内リテラル）と `DATA_PATTERN`（配列・YAML リスト含む）でコレクション構文内のハードコードも検出するようにした。`scripts/mlx-serve.sh` の除外を撤廃し、残る各除外パターンに `# Reason:` コメントを付けてテストで数の一致を検証している。
-- 14.1 検出はモデル名による照合（許可リストの系統と `check-origin-policy.py` の禁止トークン）で、それ以外の系統は検出できない。16.2 の既知の制限に記載する。コメントだけの行は対象外。
+- 14.1 Wave 2 レビュー後に `git grep` による照合へ書き直した（要件 10.1 を改訂し、10.8・10.9 を追加）。上の実装メモの `MODEL_FAMILIES`・`CODE_PATTERN`・`DATA_PATTERN` の説明とコメントの除外は、この書き直しで置き換わった。照合できない名前と意図的な難読化は 16.2 の既知の制限に記載する。
+- 14.1 モデル SDK の import を Ruff `TID251` と Biome `noRestrictedImports` で `factory.py` と `registry.ts` に限定し、`scripts/tests/test_model_entry_points.py` で検証する。モデル SDK の依存を追加するときは、この一覧にも加える。
+- 14.2 `mlx-serve.sh` はサーバーへの追加引数を受け付けない（`--mode` などの省略形や後勝ちの `--host` で、検証済みのモデルと `127.0.0.1` を上書きできたため）。`mlx_lm.server` はリクエスト本文の `model` で指定されたモデルも読み込むので、サーバー側では許可リストを強制できない。照合は呼び出し側の `factory.py` が行う。16.2 の既知の制限に記載する。
+- 14.4・14.5 `scripts/tests` は前倒しで `mise run ci` と `ci.yml`（`scripts-tests`）に追加済み。
 - 14.2 `vllm-mlx` が `--tool-call-parser granite` をサポートするため、`scripts/mlx-serve.sh` の既定パーサ名を `qwen3_coder` から `granite` に変更し、除外なしでオリジン検査を通した。また、ハードコードされたモデル既定値と位置引数/`--model` 上書きを削除し、`MLX_MODEL_NAME` または `LLM_PROFILE_FAST`（`mlx:` プレフィックス）から得たモデル名を `services/api` の `Settings.validate_model_allowlist` / `ALLOWED_CHAT_MODELS` で起動前に検証するようにした。
 
 ## 15. 手動実行用テスト（Ollama/MLX・Playwright・非機能計測）
