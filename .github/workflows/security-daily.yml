@@ -32,26 +32,38 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm audit --audit-level=high | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Audit Python services/api dependencies
+        # Findings in one audit must not skip the remaining audits and scans.
+        if: ${{ !cancelled() }}
         run: |
           uv sync --directory services/api --all-groups --locked
-          uv audit --directory services/api | tee -a "$GITHUB_STEP_SUMMARY"
-          uv run --directory services/api pip-audit | tee -a "$GITHUB_STEP_SUMMARY"
+          status=0
+          uv audit --directory services/api | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          uv run --directory services/api pip-audit | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          exit "$status"
       - name: Audit Python services/doc dependencies
+        if: ${{ !cancelled() }}
         run: |
           uv sync --directory services/doc --all-groups --locked
           # CVE-2026-137940 (pillow ImageMath crash): no fixed release yet and ImageMath is not
           # used here. Re-evaluate by 2027-01-20; drop once a fixed pillow ships.
-          uv audit --directory services/doc --ignore-until-fixed CVE-2026-137940 | tee -a "$GITHUB_STEP_SUMMARY"
-          uv run --directory services/doc pip-audit --ignore-vuln CVE-2026-137940 | tee -a "$GITHUB_STEP_SUMMARY"
+          status=0
+          uv audit --directory services/doc --ignore-until-fixed CVE-2026-137940 | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          uv run --directory services/doc pip-audit --ignore-vuln CVE-2026-137940 | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          exit "$status"
       - name: Verify US/EU/JP origin & OCR policy
+        if: ${{ !cancelled() }}
         run: |
-          bash scripts/forbid-model-ids.sh
-          uv run --directory services/api python ../../scripts/check-origin-policy.py
+          status=0
+          bash scripts/forbid-model-ids.sh || status=1
+          uv run --directory services/api python ../../scripts/check-origin-policy.py || status=1
+          exit "$status"
       - name: Run Gitleaks secret scan
+        if: ${{ !cancelled() }}
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Run zizmor workflow audit
+        if: ${{ !cancelled() }}
         uses: zizmorcore/zizmor-action@0f00e60b0f6b973d65f17c1b4cf74f632e963d5f # v0.3.1
 
   trivy-fs-and-images:

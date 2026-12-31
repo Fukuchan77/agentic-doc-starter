@@ -150,6 +150,53 @@ def test_image_scan_covers_every_image_before_failing(
     assert result.returncode == exit_code
 
 
+@pytest.mark.parametrize(
+    ("step_name", "failing_command", "later_command"),
+    [
+        ("Audit Python services/api dependencies", "uv audit", "pip-audit"),
+        ("Audit Python services/doc dependencies", "uv audit", "pip-audit"),
+        ("Verify US/EU/JP origin & OCR policy", "forbid-model-ids.sh", "check-origin-policy.py"),
+    ],
+)
+def test_audit_steps_run_every_check_before_failing(
+    tmp_path: Path, step_name: str, failing_command: str, later_command: str
+) -> None:
+    sec = _load_yaml(WORKFLOWS_DIR / "security-daily.yml")
+    steps = sec["jobs"]["sca-and-policy"]["steps"]
+    script = next(s["run"] for s in steps if s.get("name") == step_name)
+    for name in ("uv", "bash"):
+        stub = tmp_path / name
+        stub.write_text(
+            "#!/bin/bash\n"
+            'call="${0##*/} $*"\n'
+            'echo "$call" >> "$CALLS"\n'
+            'if [ -n "$FAILING" ] && [[ "$call" == *"$FAILING"* ]]; then exit 1; fi\n',
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+
+    def run(failing: str) -> tuple[int, str]:
+        calls = tmp_path / "calls.txt"
+        calls.write_text("", encoding="utf-8")
+        result = subprocess.run(  # noqa: S603 - runs the script from this repository's workflow
+            ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+            env={
+                "PATH": f"{tmp_path}:/usr/bin:/bin",
+                "CALLS": str(calls),
+                "FAILING": failing,
+                "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+            },
+            check=False,
+        )
+        return result.returncode, calls.read_text(encoding="utf-8")
+
+    exit_code, calls = run(failing_command)
+    assert later_command in calls
+    assert exit_code == 1
+    assert run(later_command)[0] == 1
+    assert run("")[0] == 0
+
+
 def test_security_daily_and_prerelease_workflows() -> None:
     sec_text = (WORKFLOWS_DIR / "security-daily.yml").read_text(encoding="utf-8")
     sec = _load_yaml(WORKFLOWS_DIR / "security-daily.yml")
@@ -204,6 +251,12 @@ def test_security_daily_and_prerelease_workflows() -> None:
     # A finding in one scan must not skip the other scans or the SBOM.
     scan_steps = sec["jobs"]["trivy-fs-and-images"]["steps"]
     for step in scan_steps[scan_steps.index(fs_scan) + 1 :]:
+        assert step.get("if") == "${{ !cancelled() }}", step["name"]
+
+    sca_steps = sec["jobs"]["sca-and-policy"]["steps"]
+    first_audit = next(i for i, s in enumerate(sca_steps) if "pnpm audit" in s.get("run", ""))
+    assert len(sca_steps[first_audit + 1 :]) == 5
+    for step in sca_steps[first_audit + 1 :]:
         assert step.get("if") == "${{ !cancelled() }}", step["name"]
 
     pre = _load_yaml(WORKFLOWS_DIR / "prerelease-lane.yml")
