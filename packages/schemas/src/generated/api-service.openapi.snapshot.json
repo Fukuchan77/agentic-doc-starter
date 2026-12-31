@@ -201,6 +201,7 @@
             "type": "boolean"
           },
           "subtotal_amount": {
+            "pattern": "^-?\\d+(\\.\\d+)?$",
             "title": "Subtotal Amount",
             "type": "string"
           },
@@ -210,10 +211,12 @@
             "type": "string"
           },
           "tax_amount": {
+            "pattern": "^-?\\d+(\\.\\d+)?$",
             "title": "Tax Amount",
             "type": "string"
           },
           "total_amount": {
+            "pattern": "^-?\\d+(\\.\\d+)?$",
             "title": "Total Amount",
             "type": "string"
           }

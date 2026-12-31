@@ -16,7 +16,10 @@ DecimalString = Annotated[str, Field(pattern=r"^-?\d+(\.\d+)?$")]
 def _require_decimal_string(value: object) -> object:
     """Reject numbers and exponent notation before Decimal coercion."""
     if isinstance(value, Decimal):
-        return value
+        if value.is_finite():
+            return value
+        msg = "Amount must be a finite decimal value."
+        raise ValueError(msg)
     if isinstance(value, str) and _DECIMAL_STRING.fullmatch(value):
         return value
     msg = "Amount must be a plain decimal string."
@@ -31,7 +34,7 @@ _DECIMAL_STRING = re.compile(r"-?\d+(\.\d+)?")
 MoneyStr = Annotated[
     Decimal,
     BeforeValidator(_require_decimal_string, json_schema_input_type=DecimalString),
-    PlainSerializer(lambda v: format(v, "f"), return_type=str, when_used="json"),
+    PlainSerializer(lambda v: format(v, "f"), return_type=DecimalString, when_used="json"),
 ]
 
 
@@ -146,8 +149,20 @@ class CompletedSseEvent(BaseModel):
     timestamp: datetime
 
 
+class FailedSseEvent(BaseModel):
+    """SSE terminal event emitted when a workflow fails."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: Literal["failed"] = "failed"
+    job_id: UUID
+    code: str
+    message: str
+    timestamp: datetime
+
+
 SseEventUnion = Annotated[
-    StepStartedSseEvent | ApprovalRequiredSseEvent | CompletedSseEvent,
+    StepStartedSseEvent | ApprovalRequiredSseEvent | CompletedSseEvent | FailedSseEvent,
     Field(discriminator="type"),
 ]
 
