@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import tempfile
 from pathlib import Path
 from typing import Annotated
@@ -19,6 +20,8 @@ from app.parsing import (
     build_chunker,
     build_document_converter,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 class ParsedChunk(BaseModel):
@@ -85,7 +88,7 @@ def create_app() -> FastAPI:
         raw_bytes = await file.read(settings.doc_max_upload_bytes + 1)
         if len(raw_bytes) > settings.doc_max_upload_bytes:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail="Uploaded file exceeds configured size limit.",
             )
 
@@ -96,9 +99,11 @@ def create_app() -> FastAPI:
             try:
                 nodes = parser.parse(staged_path)
             except DocumentParsingError as exc:
+                # The exception text can contain the staged temp path; log its type only.
+                _logger.warning("document parse failed: %s", type(exc.__cause__ or exc).__name__)
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=str(exc),
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="DOCUMENT_PARSE_FAILED",
                 ) from exc
 
         chunks = [ParsedChunk(node_id=node.node_id, text=node.get_content()) for node in nodes]

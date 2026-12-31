@@ -16,6 +16,10 @@ dependencies = [
 requires = ["uv_build>=0.13.1,<0.15.0"]
 build-backend = "uv_build"
 
+[tool.uv]
+# Pinned so a developer's global setting does not leak into uv.lock (matches the current lock).
+exclude-newer = "24 hours"
+
 [tool.uv.build-backend]
 module-root = ""
 module-name = "app"
@@ -47,6 +51,10 @@ ignore = ["E501", "D105", "D107"]
 "app/api/**/*.py" = ["TC001", "TC002", "TC003"]
 "app/main.py" = ["TC001", "TC002", "TC003"]
 "tests/**/*.py" = ["S101", "S105", "S106", "D"]
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic evaluates these annotations at runtime, so their imports must stay at module level.
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

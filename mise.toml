@@ -5,9 +5,15 @@ python = "3.14"
 uv = "0.14.0"
 
 [env]
+# Every mise task (dev:*, test:*) reads the root .env; the services run from their own directories.
+_.file = ".env"
 OLLAMA_NO_CLOUD = "1"
 OLLAMA_HOST = "127.0.0.1:11434"
 UV_MALWARE_CHECK = "1"
+
+[tasks."check:prereqs"]
+description = "Verify host tools that uv and pnpm cannot install (Tesseract and its languages)"
+run = "bash scripts/check-prereqs.sh"
 
 [tasks.setup]
 description = "Install TypeScript and Python dependencies across all workspaces"
@@ -15,6 +21,7 @@ run = """
 pnpm install --frozen-lockfile || pnpm install
 uv sync --directory services/api --all-groups
 uv sync --directory services/doc --all-groups
+bash scripts/check-prereqs.sh
 """
 
 [tasks."contracts:gen"]

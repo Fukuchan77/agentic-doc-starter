@@ -15,7 +15,7 @@ jobs:
     name: SCA, Origin Policy & Secrets Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: jdx/mise-action@v2
@@ -25,12 +25,14 @@ jobs:
           pnpm audit --audit-level=high
       - name: Audit Python services/api dependencies
         run: |
-          uv sync --directory services/api --all-groups
+          uv sync --directory services/api --all-groups --locked
           uv run --directory services/api pip-audit
       - name: Audit Python services/doc dependencies
         run: |
-          uv sync --directory services/doc --all-groups
-          uv run --directory services/doc pip-audit
+          uv sync --directory services/doc --all-groups --locked
+          # CVE-2026-137940 (pillow ImageMath crash): no fixed release yet and ImageMath is not
+          # used here. Re-evaluate by 2027-01-20; drop once a fixed pillow ships.
+          uv run --directory services/doc pip-audit --ignore-vuln CVE-2026-137940
       - name: Verify US/EU/JP origin & OCR policy
         run: |
           bash scripts/forbid-model-ids.sh
@@ -44,9 +46,9 @@ jobs:
     name: Trivy Filesystem & Config Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "fs"
           scan-ref: "."

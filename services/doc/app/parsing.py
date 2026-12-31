@@ -105,6 +105,6 @@ class DoclingDocumentParser:
         except ConversionError as exc:
             msg = f"Docling parsing failed: {exc}"
             raise DocumentParsingError(msg) from exc
-        except Exception as exc:  # noqa: BLE001 — Docling backends may raise arbitrary errors
+        except Exception as exc:  # Docling backends may raise arbitrary errors
             msg = f"Docling parsing failed ({type(exc).__name__})."
             raise DocumentParsingError(msg) from exc

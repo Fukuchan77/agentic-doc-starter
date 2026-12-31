@@ -2,16 +2,35 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, TypeAdapter
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, TypeAdapter
+
+DecimalString = Annotated[str, Field(pattern=r"^-?\d+(\.\d+)?$")]
+
+
+def _require_decimal_string(value: object) -> object:
+    """Reject numbers and exponent notation before Decimal coercion."""
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, str) and _DECIMAL_STRING.fullmatch(value):
+        return value
+    msg = "Amount must be a plain decimal string."
+    raise ValueError(msg)
+
+
+_DECIMAL_STRING = re.compile(r"-?\d+(\.\d+)?")
+
 
 # Serialize Decimal as JSON string to prevent IEEE 754 precision loss in JS/TS.
+# Input is a plain decimal string only: JSON numbers and exponent notation are rejected.
 MoneyStr = Annotated[
     Decimal,
+    BeforeValidator(_require_decimal_string, json_schema_input_type=DecimalString),
     PlainSerializer(lambda v: format(v, "f"), return_type=str, when_used="json"),
 ]
 

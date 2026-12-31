@@ -152,7 +152,7 @@ _Traces:_ REQ-001, REQ-002, REQ-004, DES-C2
 
 _Boundary:_ `services/api/app/agents/`, `services/api/app/proposals/`, `services/api/app/rules/engine.py`, `services/api/app/llm/factory.py`, `services/api/app/config/settings.py`, `services/api/app/main.py`, `services/api/tests/support/fake_models.py`, `services/api/tests/test_document_analyzer.py`, `services/api/tests/test_proposals.py`, `services/api/tests/test_api.py`
 _Depends:_ 2, 3, 5
-_Requirements:_ 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.11, 4.12, 6.5, 9.5
+_Requirements:_ 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.11, 4.12, 4.13, 6.5, 9.5
 _Traces:_ REQ-004, REQ-006, REQ-009, DES-C3, DES-C10
 
 - [ ] 6.1 (P) 合成規則の純関数 `build_proposal` を実装し、`requires_hitl_gate` を削除する
@@ -172,9 +172,9 @@ _Traces:_ REQ-004, REQ-006, REQ-009, DES-C3, DES-C10
 - [ ] 6.3 分析のサービスとエンドポイントを実装する（ジョブ照合・既存提案の再利用・トークン発行・422 入力検証）
   _Boundary:_ `services/api/app/proposals/service.py`, `services/api/app/proposals/routes.py`, `services/api/app/main.py`, `services/api/tests/test_proposals.py`, `services/api/tests/test_api.py`
   _Depends:_ 6.2, 5.3
-  _Requirements:_ 4.1, 4.2, 4.9, 4.11, 4.12, 6.5
+  _Requirements:_ 4.1, 4.2, 4.9, 4.11, 4.12, 4.13, 6.5
   _Traces:_ REQ-004, REQ-006, DES-C3
-  _Done when:_ `POST /api/v1/proposals/analyze`（workflow ロール）は `analyzing` のジョブで 200 の提案（分類・金額 3 種・要約・信頼度・座標・決定論チェック・`requires_hitl`）を返す; 本文が空（`""`）、200,001 文字、金額が `"1e3"`／数値、`evidence_refs` が空配列のいずれも 422 `VALIDATION_FAILED`; 本文 200,000 文字は 200; ジョブが `analyzing` でない（例 `queued`）は 409 `JOB_NOT_READY`、未登録・他テナントは 404; 同じジョブへの 2 回目の呼び出しは同一の提案を返し、LLM を呼ばない（フェイクの呼び出し回数が 1）; リクエストの金額 3 種が登録時の申告値と異なる場合は 422 `VALIDATION_FAILED`（申告値が正本）; 承認トークンを発行して `attach_proposal` でジョブに結び付ける; トークンは `secrets.token_urlsafe(32)` の 43 文字で、別ジョブで同じ値にならず、応答・ログ・`DocumentProposal` に含まれない; 既存の `test_api.py` の算術不一致のテストが、ジョブ登録と `RequestContext` ヘッダーを使う契約で通り、`category == "manual_review"`・`requires_hitl is True`・`total_amount == "109999"` を確認する
+  _Done when:_ `POST /api/v1/proposals/analyze`（workflow ロール）は `analyzing` のジョブで 200 の提案（分類・金額 3 種・要約・信頼度・座標・決定論チェック・`requires_hitl`）を返す; 本文が空（`""`）、200,001 文字、金額が `"1e3"`／数値、`evidence_refs` が空配列のいずれも 422 `VALIDATION_FAILED`; 本文 200,000 文字は 200; ジョブが `analyzing` でない（例 `queued`）は 409 `JOB_NOT_READY`、未登録・他テナントは 404; ローカルプロバイダで `OLLAMA_CONTEXT_LENGTH=8192` のとき、推定 6144 トークン（非 ASCII 6144 文字）の本文は LLM を呼び、6145 では呼ばずに分類 `manual_review` と `DOCUMENT_EXCEEDS_CONTEXT`（`warning`）を返し、クラウドプロバイダでは呼ぶ; 同じジョブへの 2 回目の呼び出しは同一の提案を返し、LLM を呼ばない（フェイクの呼び出し回数が 1）; リクエストの金額 3 種が登録時の申告値と異なる場合は 422 `VALIDATION_FAILED`（申告値が正本）; 承認トークンを発行して `attach_proposal` でジョブに結び付ける; トークンは `secrets.token_urlsafe(32)` の 43 文字で、別ジョブで同じ値にならず、応答・ログ・`DocumentProposal` に含まれない; 既存の `test_api.py` の算術不一致のテストが、ジョブ登録と `RequestContext` ヘッダーを使う契約で通り、`category == "manual_review"`・`requires_hitl is True`・`total_amount == "109999"` を確認する
   _Prove:_ 提案の項目 → 項目を 1 つ欠かす; 空本文・超過の 422 → `min_length`/`max_length` を外す; 本文 200,000 文字の受理 → 上限を 199,999 にする; 座標 0 件の 422 → `min_length=1` を外す; 状態の 409 → `analyzing` 検査を外す; 提案の再利用 → 毎回 LLM を呼ぶ; 申告値との照合 → 照合を外す; トークンの発行条件 → 常に発行する; トークンの 43 文字 → `token_urlsafe(8)` にする; ジョブごとに別の値 → 固定値を使う; トークンの非出力 → 応答モデルにトークンを加える
 
 ### Implementation Notes

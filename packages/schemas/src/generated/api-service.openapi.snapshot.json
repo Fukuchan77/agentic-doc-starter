@@ -24,26 +24,14 @@
             "type": "string"
           },
           "subtotal_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Subtotal Amount"
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Subtotal Amount",
+            "type": "string"
           },
           "tax_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Tax Amount"
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Tax Amount",
+            "type": "string"
           },
           "tenant_id": {
             "minLength": 1,
@@ -51,15 +39,9 @@
             "type": "string"
           },
           "total_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Total Amount"
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Total Amount",
+            "type": "string"
           }
         },
         "required": [

@@ -14,7 +14,7 @@ from app.models.contracts import (
     ApprovalDecisionResponse,
     DocumentProposal,
 )
-from app.rules.engine import evaluate_document_rules, requires_hitl_gate
+from app.rules.engine import evaluate_document_rules
 
 _ledger = InMemoryAuditLedger()
 
@@ -71,12 +71,6 @@ def create_app() -> FastAPI:
             category = "operating_expense"
             confidence = 0.95
 
-        hitl_needed = requires_hitl_gate(
-            checks=checks,
-            confidence=confidence,
-            threshold=settings.hitl_confidence_threshold,
-        )
-
         return DocumentProposal(
             job_id=payload.job_id,
             category=category,
@@ -87,7 +81,9 @@ def create_app() -> FastAPI:
             confidence=confidence,
             evidence_refs=payload.evidence_refs,
             deterministic_checks=checks,
-            requires_hitl=hitl_needed,
+            # Every proposal needs a human decision: amounts are declared by the requester
+            # and the model's confidence must not be able to skip approval.
+            requires_hitl=True,
         )
 
     @application.post(

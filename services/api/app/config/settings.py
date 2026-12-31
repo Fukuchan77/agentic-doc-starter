@@ -39,7 +39,6 @@ class Settings(BaseSettings):
     llm_profile_fast: str = "ollama:granite4.2:8b"
     llm_profile_reasoning: str = "ollama:granite4.2:8b"
 
-    hitl_confidence_threshold: float = Field(default=0.90, ge=0.0, le=1.0)
     review_amount_threshold: Decimal = Field(default=Decimal("100000"))
 
     @field_validator("llm_profile_fast", "llm_profile_reasoning")
