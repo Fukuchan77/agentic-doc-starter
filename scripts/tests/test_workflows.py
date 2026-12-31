@@ -153,6 +153,7 @@ def test_image_scan_covers_every_image_before_failing(
 @pytest.mark.parametrize(
     ("step_name", "failing_command", "later_command"),
     [
+        ("Audit JS/TS dependencies", "pnpm install", "pnpm audit"),
         ("Audit Python services/api dependencies", "uv sync", "uv audit"),
         ("Audit Python services/api dependencies", "uv audit", "pip-audit"),
         ("Audit Python services/doc dependencies", "uv sync", "uv audit"),
@@ -166,7 +167,7 @@ def test_audit_steps_run_every_check_before_failing(
     sec = _load_yaml(WORKFLOWS_DIR / "security-daily.yml")
     steps = sec["jobs"]["sca-and-policy"]["steps"]
     script = next(s["run"] for s in steps if s.get("name") == step_name)
-    for name in ("uv", "bash"):
+    for name in ("uv", "bash", "pnpm"):
         stub = tmp_path / name
         stub.write_text(
             "#!/bin/bash\n"

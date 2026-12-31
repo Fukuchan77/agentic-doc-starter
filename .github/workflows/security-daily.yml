@@ -29,8 +29,10 @@ jobs:
       - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
       - name: Audit JS/TS dependencies
         run: |
-          pnpm install --frozen-lockfile
-          pnpm audit --audit-level=high | tee -a "$GITHUB_STEP_SUMMARY"
+          status=0
+          pnpm install --frozen-lockfile || status=1
+          pnpm audit --audit-level=high | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          exit "$status"
       - name: Audit Python services/api dependencies
         # Findings in one audit must not skip the remaining audits and scans.
         if: ${{ !cancelled() }}
