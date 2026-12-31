@@ -3,13 +3,18 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-ROOT = Path(__file__).resolve().parents[1]
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
-PROHIBITED_MODEL_TOKENS = (
+DEFAULT_ROOT = Path(__file__).resolve().parents[1]
+
+PROHIBITED_MODEL_TOKENS: tuple[str, ...] = (
     "qwen",
     "deepseek",
     "chatglm",
@@ -27,30 +32,61 @@ PROHIBITED_MODEL_TOKENS = (
     "kandinsky",
 )
 
-PROHIBITED_LOCK_PACKAGES = (
+PROHIBITED_LOCK_PACKAGES: tuple[str, ...] = (
     "rapidocr",
     "rapidocr-onnxruntime",
     "paddleocr",
     "paddlepaddle",
 )
 
-MODEL_CONFIG_FILES = [
-    ROOT / ".env.example",
-    ROOT / "packages/config/src/model-allowlist.ts",
-    ROOT / "services/api/app/config/settings.py",
-    ROOT / "services/doc/app/config.py",
-]
+MODEL_CONFIG_REL_PATHS: tuple[str, ...] = (
+    ".env.example",
+    "docker-compose.yml",
+    "mise.toml",
+    "scripts/mlx-serve.sh",
+    "packages/config/src/model-allowlist.ts",
+    "services/api/app/config/settings.py",
+    "services/doc/app/config.py",
+)
 
-LOCKFILES = [
-    ROOT / "services/api/uv.lock",
-    ROOT / "services/doc/uv.lock",
-]
+# Relative paths explicitly excluded from checks, mapped to the documented reason.
+# Keep empty unless a reviewed exception is recorded with a non-empty reason.
+EXCLUDED_PATHS: dict[str, str] = {}
+
+_LOCK_PACKAGE_NAME_RE = re.compile(r'^\s*name\s*=\s*"([^"]+)"', re.MULTILINE)
+
+_OCR_AUTO_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"\bOcrAutoOptions\b"),
+        "OcrAutoOptions is prohibited; pin Tesseract or OcrMac.",
+    ),
+    (
+        re.compile(r"""\bkind\s*=\s*["']auto["']"""),
+        "OCR kind='auto' is prohibited; pin Tesseract or OcrMac.",
+    ),
+    (
+        re.compile(r"\bocr_options\s*=\s*None\b"),
+        "ocr_options=None enables auto OCR selection; pin Tesseract or OcrMac.",
+    ),
+)
 
 
-def check_model_configs() -> list[str]:
-    """Scan model allowlists and env templates for prohibited origin tokens."""
+def validate_exclusions(excluded_paths: Mapping[str, str]) -> list[str]:
+    """Ensure every configured exclusion documents a non-empty reason."""
     violations: list[str] = []
-    for path in MODEL_CONFIG_FILES:
+    for rel_path, reason in excluded_paths.items():
+        if not reason.strip():
+            violations.append(f"exclusion '{rel_path}' is missing a documented reason")
+    return violations
+
+
+def check_model_configs(root: Path) -> list[str]:
+    """Scan model allowlists, env templates, and runtime configs for prohibited tokens."""
+    violations: list[str] = []
+    for rel_str in MODEL_CONFIG_REL_PATHS:
+        if rel_str in EXCLUDED_PATHS:
+            continue
+        path = root / rel_str
         if not path.exists():
             continue
         text = path.read_text(encoding="utf-8")
@@ -60,55 +96,86 @@ def check_model_configs() -> list[str]:
                 continue
             for token in PROHIBITED_MODEL_TOKENS:
                 if token in lowered:
-                    rel = path.relative_to(ROOT)
-                    violations.append(f"{rel}:{line_no}: prohibited model token '{token}'")
+                    violations.append(f"{rel_str}:{line_no}: prohibited model token '{token}'")
     return violations
 
 
-def check_lockfiles() -> list[str]:
-    """Ensure prohibited OCR packages never appear in uv.lock."""
+def check_lockfiles(root: Path) -> list[str]:
+    """Ensure prohibited OCR packages never appear in any services/*/uv.lock."""
     violations: list[str] = []
-    pattern = re.compile(r'^name\s*=\s*"([^"]+)"', re.MULTILINE)
-    for lock_path in LOCKFILES:
-        if not lock_path.exists():
+    services_dir = root / "services"
+    if not services_dir.exists():
+        return violations
+    for lock_path in sorted(services_dir.glob("*/uv.lock")):
+        rel_str = lock_path.relative_to(root).as_posix()
+        if rel_str in EXCLUDED_PATHS:
             continue
         content = lock_path.read_text(encoding="utf-8")
-        found = {match.group(1).lower() for match in pattern.finditer(content)}
+        found = {match.group(1).lower() for match in _LOCK_PACKAGE_NAME_RE.finditer(content)}
         for pkg in PROHIBITED_LOCK_PACKAGES:
             if pkg in found:
-                rel = lock_path.relative_to(ROOT)
-                violations.append(f"{rel}: prohibited package '{pkg}' present in lockfile")
+                violations.append(f"{rel_str}: prohibited package '{pkg}' present in lockfile")
     return violations
 
 
-def check_docling_ocr_pinning() -> list[str]:
-    """Ensure services/doc never uses Docling OcrAutoOptions."""
+def _scan_docling_file(py_file: Path, rel_str: str) -> list[str]:
+    """Scan a single Python file under services/doc/app for OCR auto-selection."""
     violations: list[str] = []
-    doc_app = ROOT / "services/doc/app"
+    text = py_file.read_text(encoding="utf-8")
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if line.lstrip().startswith("#"):
+            continue
+        for pattern, message in _OCR_AUTO_PATTERNS:
+            if pattern.search(line):
+                violations.append(f"{rel_str}:{line_no}: {message}")
+    return violations
+
+
+def check_docling_ocr_pinning(root: Path) -> list[str]:
+    """Ensure services/doc never uses Docling OCR auto-selection."""
+    violations: list[str] = []
+    doc_app = root / "services/doc/app"
     if not doc_app.exists():
         return violations
-    for py_file in doc_app.rglob("*.py"):
-        text = py_file.read_text(encoding="utf-8")
-        if "OcrAutoOptions" in text:
-            rel = py_file.relative_to(ROOT)
-            violations.append(f"{rel}: OcrAutoOptions is prohibited; pin Tesseract or OcrMac.")
+    for py_file in sorted(doc_app.rglob("*.py")):
+        rel_str = py_file.relative_to(root).as_posix()
+        if rel_str in EXCLUDED_PATHS:
+            continue
+        violations.extend(_scan_docling_file(py_file, rel_str))
     return violations
 
 
-def main() -> int:
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments for the origin policy checker."""
+    parser = argparse.ArgumentParser(
+        description="Verify US/EU/JP origin policy for models, OCR engines, and lockfiles.",
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=DEFAULT_ROOT,
+        help="Repository root directory to inspect (defaults to this repository).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     """Run all origin and OCR policy checks."""
+    args = parse_args(argv)
+    root = args.root.resolve()
     violations = [
-        *check_model_configs(),
-        *check_lockfiles(),
-        *check_docling_ocr_pinning(),
+        *validate_exclusions(EXCLUDED_PATHS),
+        *check_model_configs(root),
+        *check_lockfiles(root),
+        *check_docling_ocr_pinning(root),
     ]
     if violations:
-        print("ERROR [origin-policy]: Policy violations detected:", file=sys.stderr)
+        sys.stderr.write("ERROR [origin-policy]: Policy violations detected:\n")
         for item in violations:
-            print(f"  - {item}", file=sys.stderr)
+            sys.stderr.write(f"  - {item}\n")
         return 1
 
-    print("OK [origin-policy]: US/EU/JP model & OCR policy checks passed.")
+    sys.stdout.write("OK [origin-policy]: US/EU/JP model & OCR policy checks passed.\n")
     return 0
 
 
