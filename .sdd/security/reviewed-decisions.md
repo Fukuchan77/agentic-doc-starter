@@ -9,3 +9,4 @@
 5. **Inngest Dev Server イメージの SSPL-1.0**: `inngest/inngest:v1.60.0` を未改変で `127.0.0.1` のみにバインドし、第三者へ提供しない前提でローカル開発に利用する。
 6. **MLX ツールパーサ**: `vllm-mlx` の `--tool-call-parser granite` を使用し、禁止トークンを含まない構成にしている。
 7. **承認イベント送信失敗時の挙動（仕様逸脱）**: 承認判断の記録後、Inngest イベント送信が 3 回失敗した場合は再送を続けず HTTP 200（`eventDelivered: false`）を返し、次の周回（最大 1 時間後）の台帳確認に委ねる。
+8. **CVE-2026-137940 の監査除外**: pillow の `ImageMath` の整数除算でプロセスが停止しうる脆弱性（GitHub の勧告では medium）。修正版がなく、`services/doc` のコードは `ImageMath` を使わないため、日次の `uv audit` と `pip-audit` から除外している。2027-01-20 までに再評価し、修正版が出たら除外を外す。

@@ -63,6 +63,7 @@ REQUIRED_TERMS: dict[str, tuple[str, ...]] = {
         "SSPL-1.0",
         "MLX",
         "仕様逸脱",
+        "CVE-2026-137940",
     ),
     ".sdd/security/threat-model.md": ("Taint/PII ガードは未対応",),
     "docs/known-limitations.md": (

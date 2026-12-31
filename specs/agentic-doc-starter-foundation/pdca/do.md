@@ -807,3 +807,16 @@
 
 - **409 が契約にない**: 409 を返す 5 つのルート（登録、状態更新、commit、分析、判断）に 409 と `ErrorResponse` を宣言し、契約と TypeScript の型を再生成した。応答の動作は変わらない。登録の宣言を外すと `test_contracts_export.py::test_openapi_declares_409_exactly_where_a_conflict_is_returned` が失敗する
 - **`uv sync` の失敗で監査が飛ばされる**: 失敗しても `uv audit` と `pip-audit` を試し、最後にステップを失敗させる。元に戻すと `test_workflows.py::test_audit_steps_run_every_check_before_failing` が失敗する
+
+### [2027-01-01] 低優先度のフォローアップ 6 件の修正
+
+コードの 4 件は、先にテストを書いて失敗を確認し、そのあと直した。
+
+| 直した内容 | 検出するテスト |
+|---|---|
+| 404 を返す 7 つのルートに 404 を宣言し、契約を再生成した | `test_contracts_export.py::test_openapi_declares_404_and_409_exactly_where_they_are_returned` |
+| `pnpm install` が失敗しても `pnpm audit` を試し、最後にステップを失敗させる | `test_workflows.py::test_audit_steps_run_every_check_before_failing` |
+| 状態の自動更新で、新しい応答や終端状態より後に届いた古い応答を無視する | `components.spec.tsx > ignores answers that arrive after a newer one or after polling stopped` |
+| 結合テストの起動で片方が失敗したら、起動済みのもう片方を止める | `harness.spec.ts > stops the service that started when the other one fails to start` |
+| CVE-2026-137940 を監査から除外している判断を `reviewed-decisions.md` に記録した | `test_docs.py::test_real_repository_docs_complete` |
+| Next.js の生成物 `next-env.d.ts` を無視する | なし（`git check-ignore` で確認） |
