@@ -8,49 +8,91 @@ on:
 
 permissions:
   contents: read
-  security-events: write
+
+defaults:
+  run:
+    # An explicit bash enables pipefail, so `audit | tee` keeps the audit's exit code.
+    shell: bash
 
 jobs:
   sca-and-policy:
     name: SCA, Origin Policy & Secrets Scan
     runs-on: ubuntu-latest
+    # Reason: Upload SARIF scan findings to GitHub Code Scanning.
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@558b9516337e84903594b3e5b3f8a6e22d445598 # v2.4.12
       - name: Audit JS/TS dependencies
         run: |
           pnpm install --frozen-lockfile
-          pnpm audit --audit-level=high
+          pnpm audit --audit-level=high | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Audit Python services/api dependencies
         run: |
           uv sync --directory services/api --all-groups --locked
-          uv run --directory services/api pip-audit
+          uv audit --directory services/api | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --directory services/api pip-audit | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Audit Python services/doc dependencies
         run: |
           uv sync --directory services/doc --all-groups --locked
           # CVE-2026-137940 (pillow ImageMath crash): no fixed release yet and ImageMath is not
           # used here. Re-evaluate by 2027-01-20; drop once a fixed pillow ships.
-          uv run --directory services/doc pip-audit --ignore-vuln CVE-2026-137940
+          uv audit --directory services/doc --ignore-until-fixed CVE-2026-137940 | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --directory services/doc pip-audit --ignore-vuln CVE-2026-137940 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify US/EU/JP origin & OCR policy
         run: |
           bash scripts/forbid-model-ids.sh
           uv run --directory services/api python ../../scripts/check-origin-policy.py
       - name: Run Gitleaks secret scan
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run zizmor workflow audit
+        uses: zizmorcore/zizmor-action@0f00e60b0f6b973d65f17c1b4cf74f632e963d5f # v0.3.1
 
-  trivy-fs:
-    name: Trivy Filesystem & Config Scan
+  trivy-fs-and-images:
+    name: Trivy Filesystem, Images & SBOM
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run Trivy vulnerability scanner
+      - name: Run Trivy filesystem vulnerability scanner
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: "fs"
           scan-ref: "."
           severity: "HIGH,CRITICAL"
           exit-code: "1"
+          output: "trivy-fs.txt"
+      - name: Publish filesystem scan findings
+        # The scan step fails when it finds something, which is when the report matters.
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Trivy filesystem scan"
+            echo '```'
+            cat trivy-fs.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Scan docker-compose images
+        run: |
+          set -eu
+          for img in pgvector/pgvector:pg18 valkey/valkey:9.2-alpine mcr.microsoft.com/azure-storage/azurite:3.38.0 inngest/inngest:v1.60.0; do
+            echo "### Trivy image scan: $img" >> "$GITHUB_STEP_SUMMARY"
+            docker run --rm aquasec/trivy:0.60.0 image --severity HIGH,CRITICAL --exit-code 1 "$img" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Generate CycloneDX SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          format: "cyclonedx"
+          output: "sbom.cdx.json"
+      - name: Upload CycloneDX SBOM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
