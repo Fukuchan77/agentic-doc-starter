@@ -2748,12 +2748,15 @@ hf-local = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "openpyxl" },
     { name = "pip-audit" },
+    { name = "pypdfium2" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
     { name = "pytest-env" },
+    { name = "python-pptx" },
     { name = "ruff" },
 ]
 
@@ -2776,12 +2779,15 @@ provides-extras = ["hf-local"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pip-audit", specifier = ">=2.10.1" },
+    { name = "pypdfium2", specifier = ">=5.16.1" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-env", specifier = ">=1.8.0" },
+    { name = "python-pptx", specifier = ">=1.0.2" },
     { name = "ruff", specifier = ">=0.17.1" },
 ]
 

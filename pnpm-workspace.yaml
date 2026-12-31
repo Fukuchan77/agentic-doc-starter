@@ -6,6 +6,8 @@ packages:
 minimumReleaseAge: 4320
 blockExoticSubdeps: true
 strictDepBuilds: true
+# Fail the install, instead of only warning, when a project or dependency rejects this Node.js.
+engineStrict: true
 
 # Explicit build-script and agent-skill permissions (pnpm 12.11+)
 permissions:

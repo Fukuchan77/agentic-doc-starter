@@ -1,0 +1,19 @@
+{
+  "name": "@starter/service-clients",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "echo '[@starter/service-clients] source-only package: no sources to check yet'",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@azure/storage-blob": "12.34.0",
+    "@starter/schemas": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

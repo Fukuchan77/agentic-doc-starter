@@ -57,6 +57,10 @@ uv run --directory services/api pytest
 uv run --directory services/doc pytest
 """
 
+[tasks."test:scripts"]
+description = "Run pytest for the repository scripts in the services/api environment"
+run = "uv run --directory services/api pytest ../../scripts/tests"
+
 [tasks."guard:policy"]
 description = "Enforce no hardcoded model IDs and US/EU/JP origin/OCR policy"
 run = """
