@@ -78,7 +78,7 @@ run = "docker compose up -d"
 
 [tasks."dev:api"]
 description = "Run services/api FastAPI dev server on 127.0.0.1:8000"
-run = "uv run --directory services/api uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
+run = "uv run --directory services/api uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000 --reload"
 
 [tasks."dev:doc"]
 description = "Run services/doc FastAPI dev server on 127.0.0.1:8001"

@@ -6,13 +6,15 @@ import argparse
 import json
 from pathlib import Path
 
-from app.main import create_app
+from app.config.settings import Settings
+from app.main import AppOverrides, create_app
 from app.models.contracts import SSE_EVENT_ADAPTER
 
 
 def export_contracts(openapi_out: Path, sse_out: Path) -> None:
     """Write deterministic JSON snapshots for OpenAPI 3.1 and SSE event contracts."""
-    application = create_app()
+    fixed_settings = Settings(app_env="local", access_guard="dev_headers")
+    application = create_app(AppOverrides(settings=fixed_settings))
     openapi_out.parent.mkdir(parents=True, exist_ok=True)
     sse_out.parent.mkdir(parents=True, exist_ok=True)
 

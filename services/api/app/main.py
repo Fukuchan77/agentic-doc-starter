@@ -1,13 +1,17 @@
-"""FastAPI entrypoint for services/api (OpenAPI 3.1 SSOT)."""
+"""FastAPI application factory for services/api (OpenAPI 3.1 SSOT)."""
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Request, Response, status
 
-from app.config.settings import Settings, get_settings
+from app.auth.context import RequestContext, ensure_same_tenant, require_context
+from app.auth.guard import AccessGuard, build_access_guard
+from app.config.settings import Settings
+from app.dependencies import get_ledger, get_settings
 from app.errors import DomainError, register_error_handlers, unexpected_error_response
 from app.hitl.ledger import InMemoryAuditLedger, SeparationOfDutiesError, TokenReplayError
 from app.models.contracts import (
@@ -20,25 +24,48 @@ from app.models.contracts import (
 from app.models.jobs import ErrorCode
 from app.rules.engine import evaluate_document_rules
 
-_ledger = InMemoryAuditLedger()
+
+@dataclass(frozen=True, slots=True)
+class AppOverrides:
+    """Optional dependency overrides for create_app()."""
+
+    settings: Settings | None = None
+    access_guard: AccessGuard | None = None
+    ledger: InMemoryAuditLedger | None = None
 
 
-def get_ledger() -> InMemoryAuditLedger:
-    """Provide the audit ledger dependency."""
-    return _ledger
+def create_app(overrides: AppOverrides | None = None) -> FastAPI:
+    """Create and configure a FastAPI application with isolated per-instance state."""
+    settings = (
+        overrides.settings
+        if overrides is not None and overrides.settings is not None
+        else Settings()
+    )
+    access_guard = (
+        overrides.access_guard
+        if overrides is not None and overrides.access_guard is not None
+        else build_access_guard(settings)
+    )
+    ledger = (
+        overrides.ledger
+        if overrides is not None and overrides.ledger is not None
+        else InMemoryAuditLedger()
+    )
 
-
-def create_app() -> FastAPI:
-    """Create and configure the FastAPI application."""
     application = FastAPI(
         title="agentic-doc-starter Agent API",
         version="0.1.0",
         description="Pydantic AI inference, deterministic validation, and HITL audit API.",
         responses={
+            401: {"model": ErrorResponse},
+            403: {"model": ErrorResponse},
             422: {"model": ErrorResponse},
             500: {"model": ErrorResponse},
         },
     )
+    application.state.settings = settings
+    application.state.access_guard = access_guard
+    application.state.ledger = ledger
 
     @application.middleware("http")
     async def add_no_store_and_catch_unexpected(
@@ -68,18 +95,16 @@ def create_app() -> FastAPI:
     )
     def analyze_document(
         payload: AnalyzeDocumentRequest,
-        settings: Annotated[Settings, Depends(get_settings)],
+        ctx: Annotated[RequestContext, Depends(require_context("workflow"))],
+        app_settings: Annotated[Settings, Depends(get_settings)],
     ) -> DocumentProposal:
-        """Produce a baseline structured proposal gated by deterministic rules.
-
-        In production/PoC, replace the baseline heuristic below with
-        `build_tool_output_agent(...)` invoked asynchronously.
-        """
+        """Produce a baseline structured proposal gated by deterministic rules."""
+        ensure_same_tenant(ctx, payload.tenant_id)
         checks = evaluate_document_rules(
             subtotal=payload.subtotal_amount,
             tax=payload.tax_amount,
             total=payload.total_amount,
-            settings=settings,
+            settings=app_settings,
         )
         has_block = any(c.status == "block" for c in checks)
         has_warning = any(c.status == "warning" for c in checks)
@@ -117,11 +142,13 @@ def create_app() -> FastAPI:
     )
     def decide_approval(
         payload: ApprovalDecisionRequest,
-        ledger: Annotated[InMemoryAuditLedger, Depends(get_ledger)],
+        ctx: Annotated[RequestContext, Depends(require_context("approver"))],
+        app_ledger: Annotated[InMemoryAuditLedger, Depends(get_ledger)],
     ) -> ApprovalDecisionResponse:
         """Enforce Separation of Duties and single-use approval token consumption."""
+        ensure_same_tenant(ctx, payload.tenant_id)
         try:
-            entry = ledger.record_decision(
+            entry = app_ledger.record_decision(
                 job_id=str(payload.job_id),
                 tenant_id=payload.tenant_id,
                 requester_id=payload.requester_id,
@@ -150,6 +177,3 @@ def create_app() -> FastAPI:
         )
 
     return application
-
-
-app = create_app()
