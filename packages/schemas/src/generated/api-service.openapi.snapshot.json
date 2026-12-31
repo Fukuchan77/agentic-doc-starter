@@ -57,16 +57,12 @@
         "type": "object"
       },
       "ApprovalDecisionRequest": {
+        "additionalProperties": false,
         "description": "HITL approval or rejection command enforcing Separation of Duties.",
         "properties": {
           "approval_token": {
             "minLength": 16,
             "title": "Approval Token",
-            "type": "string"
-          },
-          "approver_id": {
-            "minLength": 1,
-            "title": "Approver Id",
             "type": "string"
           },
           "comment": {
@@ -91,25 +87,13 @@
             "title": "Job Id",
             "type": "string"
           },
-          "requester_id": {
-            "minLength": 1,
-            "title": "Requester Id",
-            "type": "string"
-          },
           "tenant_id": {
             "minLength": 1,
             "title": "Tenant Id",
             "type": "string"
           }
         },
-        "required": [
-          "job_id",
-          "tenant_id",
-          "requester_id",
-          "approver_id",
-          "decision",
-          "approval_token"
-        ],
+        "required": ["job_id", "tenant_id", "decision", "approval_token"],
         "title": "ApprovalDecisionRequest",
         "type": "object"
       },
@@ -138,6 +122,28 @@
         },
         "required": ["job_id", "decision", "ledger_hash", "recorded_at"],
         "title": "ApprovalDecisionResponse",
+        "type": "object"
+      },
+      "CommitResponse": {
+        "description": "Idempotent commit result recorded once an approved job completes.",
+        "properties": {
+          "committed_at": {
+            "format": "date-time",
+            "title": "Committed At",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": ["job_id", "committed_at", "created"],
+        "title": "CommitResponse",
         "type": "object"
       },
       "DeterministicCheck": {
@@ -308,6 +314,373 @@
         "title": "EvidenceBoundingBox",
         "type": "object"
       },
+      "FailureCode": {
+        "description": "Machine-readable codes explaining why a job terminated in failure.",
+        "enum": [
+          "DOCUMENT_HASH_MISMATCH",
+          "EVIDENCE_UNAVAILABLE",
+          "DOCUMENT_TEXT_TOO_LONG",
+          "DOCUMENT_PARSE_FAILED",
+          "DOCUMENT_UNAVAILABLE",
+          "ANALYSIS_REJECTED",
+          "LEDGER_ENTRY_MISSING",
+          "STEP_RETRIES_EXHAUSTED"
+        ],
+        "title": "FailureCode",
+        "type": "string"
+      },
+      "IntegrityReport": {
+        "description": "Result of verifying the hash chain across the audit ledger.",
+        "properties": {
+          "entry_count": {
+            "minimum": 0.0,
+            "title": "Entry Count",
+            "type": "integer"
+          },
+          "first_invalid_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Invalid Index"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": ["valid", "entry_count"],
+        "title": "IntegrityReport",
+        "type": "object"
+      },
+      "JobDecisionView": {
+        "description": "Read-only summary of a recorded HITL decision on a job.",
+        "properties": {
+          "approver_id": {
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "decision": {
+            "enum": ["approved", "rejected"],
+            "title": "Decision",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": ["approver_id", "decision", "recorded_at"],
+        "title": "JobDecisionView",
+        "type": "object"
+      },
+      "JobFailure": {
+        "description": "Failure details recorded when a job transitions to failed.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/FailureCode"
+          },
+          "message": {
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "JobFailure",
+        "type": "object"
+      },
+      "JobLedgerResponse": {
+        "description": "Audit ledger entries for a job paired with global chain integrity status.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerEntryView"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "integrity": {
+            "$ref": "#/components/schemas/IntegrityReport"
+          }
+        },
+        "required": ["entries", "integrity"],
+        "title": "JobLedgerResponse",
+        "type": "object"
+      },
+      "JobStatus": {
+        "description": "Lifecycle states of a document review job.",
+        "enum": [
+          "queued",
+          "parsing",
+          "analyzing",
+          "awaiting_approval",
+          "completed",
+          "rejected",
+          "expired",
+          "failed"
+        ],
+        "title": "JobStatus",
+        "type": "string"
+      },
+      "JobStatusResponse": {
+        "description": "Public status view of a job without exposing approval tokens.",
+        "properties": {
+          "awaiting_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awaiting Since"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobDecisionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "requires_hitl": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires Hitl"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": ["job_id", "status", "created_at", "updated_at"],
+        "title": "JobStatusResponse",
+        "type": "object"
+      },
+      "LedgerEntryView": {
+        "description": "Serialized view of a tamper-evident audit ledger entry.",
+        "properties": {
+          "approver_id": {
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "decision": {
+            "enum": ["approved", "rejected"],
+            "title": "Decision",
+            "type": "string"
+          },
+          "entry_hash": {
+            "title": "Entry Hash",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "prev_hash": {
+            "title": "Prev Hash",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "requester_id": {
+            "title": "Requester Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "tenant_id",
+          "requester_id",
+          "approver_id",
+          "decision",
+          "recorded_at",
+          "prev_hash",
+          "entry_hash"
+        ],
+        "title": "LedgerEntryView",
+        "type": "object"
+      },
+      "PendingApproval": {
+        "description": "Item returned to approvers listing jobs awaiting human decision.",
+        "properties": {
+          "approval_token": {
+            "title": "Approval Token",
+            "type": "string"
+          },
+          "awaiting_since": {
+            "format": "date-time",
+            "title": "Awaiting Since",
+            "type": "string"
+          },
+          "is_own_job": {
+            "title": "Is Own Job",
+            "type": "boolean"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/DocumentProposal"
+          },
+          "requester_id": {
+            "title": "Requester Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "requester_id",
+          "proposal",
+          "approval_token",
+          "awaiting_since",
+          "is_own_job"
+        ],
+        "title": "PendingApproval",
+        "type": "object"
+      },
+      "RegisterJobRequest": {
+        "description": "Payload for registering a newly submitted document review job.",
+        "properties": {
+          "document_blob_uri": {
+            "minLength": 1,
+            "title": "Document Blob Uri",
+            "type": "string"
+          },
+          "document_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "subtotal_amount": {
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
+            "title": "Subtotal Amount",
+            "type": "string"
+          },
+          "tax_amount": {
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
+            "title": "Tax Amount",
+            "type": "string"
+          },
+          "tenant_id": {
+            "minLength": 1,
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "total_amount": {
+            "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,4})?$",
+            "title": "Total Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "tenant_id",
+          "document_sha256",
+          "document_blob_uri",
+          "subtotal_amount",
+          "tax_amount",
+          "total_amount"
+        ],
+        "title": "RegisterJobRequest",
+        "type": "object"
+      },
+      "RegisterJobResponse": {
+        "description": "Response returned after registering or deduplicating a job.",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "dispatched": {
+            "title": "Dispatched",
+            "type": "boolean"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": ["job_id", "created", "dispatched"],
+        "title": "RegisterJobResponse",
+        "type": "object"
+      },
+      "StatusUpdateRequest": {
+        "description": "Workflow command to advance a job to a new lifecycle state.",
+        "properties": {
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          }
+        },
+        "required": ["status"],
+        "title": "StatusUpdateRequest",
+        "type": "object"
+      },
       "ValidationIssue": {
         "description": "Sanitized validation error entry with field location and reason only.",
         "properties": {
@@ -413,12 +786,531 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Record an audited HITL decision with SoD and single-use token verification"
+        "summary": "Record an audited HITL decision with SoD and single-use token verification",
+        "tags": ["hitl"]
+      }
+    },
+    "/api/v1/approvals/pending": {
+      "get": {
+        "description": "Return jobs awaiting human approval in the authenticated tenant.",
+        "operationId": "list_pending_approvals_api_v1_approvals_pending_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PendingApproval"
+                  },
+                  "title": "Response List Pending Approvals Api V1 Approvals Pending Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List jobs in the caller's tenant awaiting HITL approval",
+        "tags": ["hitl"]
+      }
+    },
+    "/api/v1/jobs": {
+      "post": {
+        "description": "Register a job keyed by (tenant_id, requester_id, Idempotency-Key).",
+        "operationId": "register_job_api_v1_jobs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterJobResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Register a new document review job idempotently",
+        "tags": ["jobs"]
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "description": "Return the tenant-scoped status view of a job.",
+        "operationId": "get_job_api_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get job status without exposing approval tokens",
+        "tags": ["jobs"]
+      }
+    },
+    "/api/v1/jobs/{job_id}/commit": {
+      "post": {
+        "description": "Commit an awaiting job after verifying an approved ledger entry exists.",
+        "operationId": "commit_job_api_v1_jobs__job_id__commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Commit an approved job at most once",
+        "tags": ["jobs"]
+      }
+    },
+    "/api/v1/jobs/{job_id}/dispatched": {
+      "post": {
+        "description": "Mark a job owned by the requesting actor as dispatched.",
+        "operationId": "mark_job_dispatched_api_v1_jobs__job_id__dispatched_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Mark a job as dispatched to the workflow engine",
+        "tags": ["jobs"]
+      }
+    },
+    "/api/v1/jobs/{job_id}/ledger": {
+      "get": {
+        "description": "Return tenant-scoped ledger entries for a job without exposing approval tokens.",
+        "operationId": "get_job_ledger_api_v1_jobs__job_id__ledger_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobLedgerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Return audit ledger entries for a job and global chain integrity status",
+        "tags": ["hitl"]
+      }
+    },
+    "/api/v1/jobs/{job_id}/status": {
+      "post": {
+        "description": "Validate and apply a workflow-driven job status transition.",
+        "operationId": "update_job_status_api_v1_jobs__job_id__status_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Advance a job to a new lifecycle state",
+        "tags": ["jobs"]
       }
     },
     "/api/v1/proposals/analyze": {
       "post": {
-        "description": "Produce a baseline structured proposal gated by deterministic rules.",
+        "description": "Produce a structured proposal gated by deterministic rules for an analyzing job.",
         "operationId": "analyze_document_api_v1_proposals_analyze_post",
         "requestBody": {
           "content": {
@@ -482,7 +1374,8 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Analyze extracted document payload and run deterministic gates"
+        "summary": "Analyze extracted document payload and run deterministic gates",
+        "tags": ["proposals"]
       }
     },
     "/health": {

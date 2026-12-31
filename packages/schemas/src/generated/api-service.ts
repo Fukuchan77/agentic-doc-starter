@@ -24,6 +24,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/approvals/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List jobs in the caller's tenant awaiting HITL approval
+         * @description Return jobs awaiting human approval in the authenticated tenant.
+         */
+        get: operations["list_pending_approvals_api_v1_approvals_pending_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register a new document review job idempotently
+         * @description Register a job keyed by (tenant_id, requester_id, Idempotency-Key).
+         */
+        post: operations["register_job_api_v1_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get job status without exposing approval tokens
+         * @description Return the tenant-scoped status view of a job.
+         */
+        get: operations["get_job_api_v1_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Commit an approved job at most once
+         * @description Commit an awaiting job after verifying an approved ledger entry exists.
+         */
+        post: operations["commit_job_api_v1_jobs__job_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/dispatched": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a job as dispatched to the workflow engine
+         * @description Mark a job owned by the requesting actor as dispatched.
+         */
+        post: operations["mark_job_dispatched_api_v1_jobs__job_id__dispatched_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return audit ledger entries for a job and global chain integrity status
+         * @description Return tenant-scoped ledger entries for a job without exposing approval tokens.
+         */
+        get: operations["get_job_ledger_api_v1_jobs__job_id__ledger_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Advance a job to a new lifecycle state
+         * @description Validate and apply a workflow-driven job status transition.
+         */
+        post: operations["update_job_status_api_v1_jobs__job_id__status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proposals/analyze": {
         parameters: {
             query?: never;
@@ -35,7 +175,7 @@ export interface paths {
         put?: never;
         /**
          * Analyze extracted document payload and run deterministic gates
-         * @description Produce a baseline structured proposal gated by deterministic rules.
+         * @description Produce a structured proposal gated by deterministic rules for an analyzing job.
          */
         post: operations["analyze_document_api_v1_proposals_analyze_post"];
         delete?: never;
@@ -98,8 +238,6 @@ export interface components {
         ApprovalDecisionRequest: {
             /** Approval Token */
             approval_token: string;
-            /** Approver Id */
-            approver_id: string;
             /** Comment */
             comment?: string | null;
             /**
@@ -112,8 +250,6 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
-            /** Requester Id */
-            requester_id: string;
             /** Tenant Id */
             tenant_id: string;
         };
@@ -139,6 +275,24 @@ export interface components {
              * Format: date-time
              */
             recorded_at: string;
+        };
+        /**
+         * CommitResponse
+         * @description Idempotent commit result recorded once an approved job completes.
+         */
+        CommitResponse: {
+            /**
+             * Committed At
+             * Format: date-time
+             */
+            committed_at: string;
+            /** Created */
+            created: boolean;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
         };
         /**
          * DeterministicCheck
@@ -222,6 +376,191 @@ export interface components {
             y1: number;
         };
         /**
+         * FailureCode
+         * @description Machine-readable codes explaining why a job terminated in failure.
+         * @enum {string}
+         */
+        FailureCode: "DOCUMENT_HASH_MISMATCH" | "EVIDENCE_UNAVAILABLE" | "DOCUMENT_TEXT_TOO_LONG" | "DOCUMENT_PARSE_FAILED" | "DOCUMENT_UNAVAILABLE" | "ANALYSIS_REJECTED" | "LEDGER_ENTRY_MISSING" | "STEP_RETRIES_EXHAUSTED";
+        /**
+         * IntegrityReport
+         * @description Result of verifying the hash chain across the audit ledger.
+         */
+        IntegrityReport: {
+            /** Entry Count */
+            entry_count: number;
+            /** First Invalid Index */
+            first_invalid_index?: number | null;
+            /** Valid */
+            valid: boolean;
+        };
+        /**
+         * JobDecisionView
+         * @description Read-only summary of a recorded HITL decision on a job.
+         */
+        JobDecisionView: {
+            /** Approver Id */
+            approver_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected";
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+        };
+        /**
+         * JobFailure
+         * @description Failure details recorded when a job transitions to failed.
+         */
+        JobFailure: {
+            code: components["schemas"]["FailureCode"];
+            /** Message */
+            message: string;
+        };
+        /**
+         * JobLedgerResponse
+         * @description Audit ledger entries for a job paired with global chain integrity status.
+         */
+        JobLedgerResponse: {
+            /** Entries */
+            entries: components["schemas"]["LedgerEntryView"][];
+            integrity: components["schemas"]["IntegrityReport"];
+        };
+        /**
+         * JobStatus
+         * @description Lifecycle states of a document review job.
+         * @enum {string}
+         */
+        JobStatus: "queued" | "parsing" | "analyzing" | "awaiting_approval" | "completed" | "rejected" | "expired" | "failed";
+        /**
+         * JobStatusResponse
+         * @description Public status view of a job without exposing approval tokens.
+         */
+        JobStatusResponse: {
+            /** Awaiting Since */
+            awaiting_since?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            decision?: components["schemas"]["JobDecisionView"] | null;
+            failure?: components["schemas"]["JobFailure"] | null;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Requires Hitl */
+            requires_hitl?: boolean | null;
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * LedgerEntryView
+         * @description Serialized view of a tamper-evident audit ledger entry.
+         */
+        LedgerEntryView: {
+            /** Approver Id */
+            approver_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected";
+            /** Entry Hash */
+            entry_hash: string;
+            /** Job Id */
+            job_id: string;
+            /** Prev Hash */
+            prev_hash: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Requester Id */
+            requester_id: string;
+            /** Tenant Id */
+            tenant_id: string;
+        };
+        /**
+         * PendingApproval
+         * @description Item returned to approvers listing jobs awaiting human decision.
+         */
+        PendingApproval: {
+            /** Approval Token */
+            approval_token: string;
+            /**
+             * Awaiting Since
+             * Format: date-time
+             */
+            awaiting_since: string;
+            /** Is Own Job */
+            is_own_job: boolean;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            proposal: components["schemas"]["DocumentProposal"];
+            /** Requester Id */
+            requester_id: string;
+        };
+        /**
+         * RegisterJobRequest
+         * @description Payload for registering a newly submitted document review job.
+         */
+        RegisterJobRequest: {
+            /** Document Blob Uri */
+            document_blob_uri: string;
+            /** Document Sha256 */
+            document_sha256: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Subtotal Amount */
+            subtotal_amount: string;
+            /** Tax Amount */
+            tax_amount: string;
+            /** Tenant Id */
+            tenant_id: string;
+            /** Total Amount */
+            total_amount: string;
+        };
+        /**
+         * RegisterJobResponse
+         * @description Response returned after registering or deduplicating a job.
+         */
+        RegisterJobResponse: {
+            /** Created */
+            created: boolean;
+            /** Dispatched */
+            dispatched: boolean;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /**
+         * StatusUpdateRequest
+         * @description Workflow command to advance a job to a new lifecycle state.
+         */
+        StatusUpdateRequest: {
+            failure?: components["schemas"]["JobFailure"] | null;
+            status: components["schemas"]["JobStatus"];
+        };
+        /**
          * ValidationIssue
          * @description Sanitized validation error entry with field location and reason only.
          */
@@ -262,6 +601,425 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalDecisionResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_pending_approvals_api_v1_approvals_pending_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingApproval"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    register_job_api_v1_jobs_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterJobRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterJobResponse"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterJobResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_job_api_v1_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatusResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    commit_job_api_v1_jobs__job_id__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mark_job_dispatched_api_v1_jobs__job_id__dispatched_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_job_ledger_api_v1_jobs__job_id__ledger_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobLedgerResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_job_status_api_v1_jobs__job_id__status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatusResponse"];
                 };
             };
             /** @description Unauthorized */
