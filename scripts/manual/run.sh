@@ -35,10 +35,22 @@ ram_profile="${LOCAL_RAM_PROFILE:-16gb}"
 
 case "$target" in
   mlx)
-    model_info="${MLX_MODEL_NAME:-ibm-granite/granite-4.2-8b-q4-mlx}"
+    if [ -n "${MLX_MODEL_NAME:-}" ]; then
+      model_info="${MLX_MODEL_NAME}"
+    elif [[ "${LLM_PROFILE_FAST:-}" == mlx:* ]]; then
+      model_info="${LLM_PROFILE_FAST#mlx:}"
+    else
+      model_info="unset"
+    fi
     ;;
   *)
-    model_info="${LLM_PROFILE_FAST:-ollama:granite4.2:8b}"
+    if [ -n "${LLM_PROFILE_FAST:-}" ]; then
+      model_info="${LLM_PROFILE_FAST}"
+    elif [ -n "${OLLAMA_MODEL:-}" ]; then
+      model_info="${OLLAMA_MODEL}"
+    else
+      model_info="unset"
+    fi
     ;;
 esac
 

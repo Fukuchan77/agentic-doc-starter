@@ -631,3 +631,46 @@ def test_run_e2e_invokes_playwright_script(tmp_path: Path) -> None:
     result_files = list((tmp_path / "manual-results").glob("*-e2e.md"))
     assert len(result_files) == 1
     assert "PASS" in result_files[0].read_text(encoding="utf-8")
+
+
+def test_preflight_requires_model_env_vars_without_hardcoded_defaults(tmp_path: Path) -> None:
+    """Preflight reports MISSING and exits 3 when model env vars are unset."""
+    env_ollama, _ = _make_stub_env(
+        tmp_path / "ollama_no_env",
+        curl_script=_ollama_all_ok_curl(),
+        extra_env={"LLM_PROFILE_FAST": "", "OLLAMA_MODEL": ""},
+    )
+    res_ollama = _run_script(PREFLIGHT_SCRIPT, ["ollama"], env_ollama)
+    assert res_ollama.returncode == 3
+    assert any(
+        line.startswith("MISSING ollama_model -> ") for line in res_ollama.stdout.splitlines()
+    )
+
+    env_mlx, _ = _make_stub_env(
+        tmp_path / "mlx_no_env",
+        curl_script=_mlx_all_ok_curl(),
+        extra_env={"MLX_MODEL_NAME": "", "LLM_PROFILE_FAST": ""},
+    )
+    res_mlx = _run_script(PREFLIGHT_SCRIPT, ["mlx"], env_mlx)
+    assert res_mlx.returncode == 3
+    assert any(line.startswith("MISSING mlx_model -> ") for line in res_mlx.stdout.splitlines())
+
+
+def test_run_records_unset_model_when_env_missing_and_skips_execution(tmp_path: Path) -> None:
+    """When model env var is unset, run.sh records NOT_RUN with unset model and no PASS."""
+    env, log_dir = _make_stub_env(
+        tmp_path,
+        curl_script=_ollama_all_ok_curl(),
+        extra_env={"LLM_PROFILE_FAST": "", "OLLAMA_MODEL": ""},
+    )
+
+    res = _run_script(RUN_SCRIPT, ["ollama"], env)
+
+    assert res.returncode == 3
+    assert not (log_dir / "uv.log").exists()
+    result_files = list((tmp_path / "manual-results").glob("*-ollama.md"))
+    assert len(result_files) == 1
+    content = result_files[0].read_text(encoding="utf-8")
+    assert "NOT_RUN" in content
+    assert "PASS" not in content
+    assert "Model: unset" in content

@@ -44,9 +44,16 @@ inngest_base="${INNGEST_BASE_URL:-http://127.0.0.1:8288}"
 ram_profile="${LOCAL_RAM_PROFILE:-16gb}"
 min_free_mib="${MANUAL_MIN_FREE_MEM_MIB:-4096}"
 
-ollama_profile="${LLM_PROFILE_FAST:-ollama:granite4.2:8b}"
-ollama_model="${OLLAMA_MODEL:-${ollama_profile#ollama:}}"
-mlx_model="${MLX_MODEL_NAME:-ibm-granite/granite-4.2-8b-q4-mlx}"
+ollama_profile="${LLM_PROFILE_FAST:-}"
+ollama_model="${OLLAMA_MODEL:-}"
+if [ -z "$ollama_model" ] && [[ "$ollama_profile" == ollama:* ]]; then
+  ollama_model="${ollama_profile#ollama:}"
+fi
+
+mlx_model="${MLX_MODEL_NAME:-}"
+if [ -z "$mlx_model" ] && [[ "$ollama_profile" == mlx:* ]]; then
+  mlx_model="${ollama_profile#mlx:}"
+fi
 
 get_free_memory_mib() {
   local os_name
@@ -124,7 +131,9 @@ check_ollama_backend_and_model() {
     missing "ollama_backend" "ollama serve"
   fi
 
-  if [ -n "$models_json" ] && printf '%s' "$models_json" | grep -Fq "\"${ollama_model}\""; then
+  if [ -z "$ollama_model" ]; then
+    missing "ollama_model" "Set LLM_PROFILE_FAST (see .env.example) or OLLAMA_MODEL"
+  elif [ -n "$models_json" ] && printf '%s' "$models_json" | grep -Fq "\"${ollama_model}\""; then
     ok "ollama_model (${ollama_model})"
   else
     missing "ollama_model" "ollama pull ${ollama_model}"
@@ -179,7 +188,9 @@ check_mlx_backend_and_model() {
     missing "mlx_backend" "mise run mlx:serve"
   fi
 
-  if [ -n "$models_json" ] && printf '%s' "$models_json" | grep -Fq "\"${mlx_model}\""; then
+  if [ -z "$mlx_model" ]; then
+    missing "mlx_model" "Set MLX_MODEL_NAME (see .env.example)"
+  elif [ -n "$models_json" ] && printf '%s' "$models_json" | grep -Fq "\"${mlx_model}\""; then
     ok "mlx_model (${mlx_model})"
   else
     missing "mlx_model" "mise run mlx:serve"
