@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import stat
 import subprocess
+import tomllib
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -674,3 +678,76 @@ def test_run_records_unset_model_when_env_missing_and_skips_execution(tmp_path: 
     assert "NOT_RUN" in content
     assert "PASS" not in content
     assert "Model: unset" in content
+
+
+def test_measure_nfr_reports_not_run_and_passes_on_the_runner_exit_code(tmp_path: Path) -> None:
+    """The wrapper never reports success without running the measurement."""
+    script = REPO_ROOT / "scripts" / "manual" / "measure-nfr.sh"
+
+    env_missing, missing_logs = _make_stub_env(tmp_path / "missing", curl_script="exit 7")
+    assert _run_script(script, [], env_missing).returncode == 3
+    assert not (missing_logs / "uv.log").exists()
+
+    for code in (0, 1, 3):
+        env, logs = _make_stub_env(
+            tmp_path / f"rc{code}", curl_script=_e2e_all_ok_curl(), uv_script=f"exit {code}"
+        )
+        assert _run_script(script, [], env).returncode == code
+        assert "measure_nfr.py" in (logs / "uv.log").read_text(encoding="utf-8")
+
+
+def _load_live_conftest() -> Any:
+    path = REPO_ROOT / "services" / "api" / "manual_tests" / "conftest.py"
+    spec = importlib.util.spec_from_file_location("manual_live_conftest", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+OLLAMA_MODELS_URL = "http://127.0.0.1:11434/v1/models"
+OLLAMA_LOADED_URL = "http://127.0.0.1:11434/api/ps"
+MLX_MODELS_URL = "http://127.0.0.1:8080/v1/models"
+
+
+def test_live_llm_prerequisites_name_each_missing_item() -> None:
+    """Backend, model, and 16 GB exclusivity are each checked for both backends."""
+    mod = _load_live_conftest()
+    model = {"data": [{"id": "m1"}]}
+
+    def missing(env: dict[str, str], answers: dict[str, Any]) -> list[str]:
+        return [line.split()[1] for line in mod.missing_prerequisites(env, answers.get)]
+
+    ollama = {"LLM_PROFILE_FAST": "ollama:m1"}
+    assert missing(ollama, {OLLAMA_MODELS_URL: model}) == []
+    assert missing({}, {}) == ["ollama_backend", "ollama_model"]
+    assert missing({"LLM_PROFILE_FAST": "ollama:m2"}, {OLLAMA_MODELS_URL: model}) == [
+        "ollama_model"
+    ]
+    both = {OLLAMA_MODELS_URL: model, MLX_MODELS_URL: model}
+    assert missing(ollama, both) == ["mlx_stopped"]
+    assert missing({**ollama, "LOCAL_RAM_PROFILE": "24gb"}, both) == []
+
+    mlx = {"MANUAL_LLM_BACKEND": "mlx", "MLX_MODEL_NAME": "m1"}
+    assert missing(mlx, {MLX_MODELS_URL: model, OLLAMA_LOADED_URL: {"models": []}}) == []
+    assert missing(mlx, {MLX_MODELS_URL: model, OLLAMA_LOADED_URL: {"models": [{}]}}) == [
+        "ollama_stopped"
+    ]
+
+
+def test_live_llm_session_exits_with_not_run_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Missing prerequisites end the session with exit code 3, not a test failure."""
+    mod = _load_live_conftest()
+    monkeypatch.setattr(mod, "missing_prerequisites", lambda _env: ["MISSING x -> y"])
+    with pytest.raises(pytest.exit.Exception) as exc_info:
+        mod.pytest_sessionstart(None)
+    assert exc_info.value.returncode == 3
+
+
+def test_manual_tests_stay_out_of_the_default_test_paths() -> None:
+    """`mise run test:py` must never start a live model."""
+    pyproject = tomllib.loads(
+        (REPO_ROOT / "services" / "api" / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert pyproject["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
