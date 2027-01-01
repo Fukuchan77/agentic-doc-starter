@@ -272,6 +272,52 @@ def test_run_one_job_waits_for_approval_or_a_terminal_status(
     assert mod.run_one_job(_job_client(["parsing"]), "t", b"%PDF-1.4", -1.0)[0] == "parsing"
 
 
+def _finished_job_client(check_codes: list[str] | None) -> httpx.Client:
+    """A web app whose job reaches approval; `None` leaves the job out of the pending list."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/dev/identity":
+            return httpx.Response(204)
+        if request.url.path == "/api/approvals":
+            checks = [{"rule_code": code} for code in check_codes or []]
+            item = {"jobId": "job-1", "proposal": {"deterministic_checks": checks}}
+            return httpx.Response(200, json=[] if check_codes is None else [item])
+        if request.method == "POST":
+            return httpx.Response(202, json={"jobId": "job-1", "status": "queued"})
+        return httpx.Response(200, json={"jobId": "job-1", "status": "awaiting_approval"})
+
+    return httpx.Client(base_url="http://web.test", transport=httpx.MockTransport(handle))
+
+
+@pytest.mark.parametrize(
+    ("check_codes", "passed"),
+    [
+        (["AMOUNT_ARITHMETIC"], True),
+        (["LLM_ANALYSIS_FAILED"], False),
+        (["DOCUMENT_EXCEEDS_CONTEXT"], False),
+    ],
+)
+def test_a_job_routed_to_manual_review_without_analysis_is_not_a_pass(
+    monkeypatch: pytest.MonkeyPatch, check_codes: list[str], passed: bool
+) -> None:
+    mod = _load_module()
+    answers = {"ps": MACOS_PS, "docker": "512MiB / 1GiB\n"}
+    monkeypatch.setattr(mod.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(mod, "_run_command", lambda name, *_args: answers[name])
+    monkeypatch.setattr(mod, "make_sample_pdf", lambda: b"%PDF-1.4")
+    client = _finished_job_client(check_codes)
+    monkeypatch.setattr(mod.httpx, "Client", lambda **_kwargs: client)
+    results = mod._measure_job("http://web.test", "t")
+    analysis = [ok for ok, text in results if text.startswith("analysis:")]
+    assert analysis == [passed]
+
+
+def test_a_finished_job_missing_from_the_pending_list_stops_the_measurement() -> None:
+    mod = _load_module()
+    with pytest.raises(mod.MeasurementError, match="pending"):
+        mod.check_analysis(_finished_job_client(None), "t", "job-1")
+
+
 def test_sample_pdf_has_three_pages() -> None:
     pdf = _load_module().make_sample_pdf()
     assert pdf.startswith(b"%PDF-")

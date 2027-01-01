@@ -56,6 +56,8 @@ LATENCY_ENDPOINTS = (
 )
 STACK_PROCESS_PATTERNS = ("mise run dev:", "mise run mlx:", "ollama", "mlx_lm", "vllm-mlx")
 CONTAINER_PROCESS_PATTERNS = ("containerd-shim",)
+# A job with one of these checks reached approval without a model analysis.
+NOT_ANALYZED_CODES = frozenset({"LLM_ANALYSIS_FAILED", "DOCUMENT_EXCEEDS_CONTEXT"})
 TERMINAL_STATUSES = frozenset({"completed", "rejected", "expired", "failed"})
 
 
@@ -361,8 +363,8 @@ def make_sample_pdf() -> bytes:
 
 def run_one_job(
     client: httpx.Client, tenant_id: str, pdf: bytes, timeout_seconds: float
-) -> tuple[str, float]:
-    """Submit one PDF through the web app; return the last status and the elapsed seconds.
+) -> tuple[str, float, str]:
+    """Submit one PDF through the web app; return the last status, elapsed seconds and job id.
 
     The clock starts at submission, so the result also includes the queueing before the parse.
     """
@@ -382,8 +384,28 @@ def run_one_job(
         elapsed = time.monotonic() - started
         done = status == "awaiting_approval" or status in TERMINAL_STATUSES
         if done or elapsed > timeout_seconds:
-            return status, elapsed
+            return status, elapsed, job_id
         time.sleep(POLL_INTERVAL_SECONDS)
+
+
+def check_analysis(client: httpx.Client, tenant_id: str, job_id: str) -> tuple[bool, str]:
+    """Check that the model analysed the job, as an approver sees it.
+
+    A failed analysis is routed to manual review and still waits for approval, so the job
+    status alone does not show it.
+    """
+    identity = {"tenantId": tenant_id, "actorId": "nfr-approver", "roles": ["approver"]}
+    client.post("/api/dev/identity", json=identity).raise_for_status()
+    pending = client.get("/api/approvals").raise_for_status().json()
+    item = next((item for item in pending if item["jobId"] == job_id), None)
+    if item is None:
+        msg = "The job is not in the pending approvals"
+        raise MeasurementError(msg)
+    codes = {check["rule_code"] for check in item["proposal"]["deterministic_checks"]}
+    failed = sorted(codes & NOT_ANALYZED_CODES)
+    if failed:
+        return (False, f"analysis: not done ({', '.join(failed)})")
+    return (True, "analysis: done by the model")
 
 
 def _verdict(*, passed: bool) -> str:
@@ -404,7 +426,10 @@ def _measure_latency(api_url: str, tenant_id: str) -> list[tuple[bool, str]]:
 def _measure_job(web_url: str, tenant_id: str) -> list[tuple[bool, str]]:
     pdf = make_sample_pdf()
     with httpx.Client(base_url=web_url, timeout=60.0) as client, MemorySampler() as sampler:
-        status, elapsed = run_one_job(client, tenant_id, pdf, END_TO_END_LIMIT_SECONDS)
+        status, elapsed, job_id = run_one_job(client, tenant_id, pdf, END_TO_END_LIMIT_SECONDS)
+        analysis = (
+            [check_analysis(client, tenant_id, job_id)] if status == "awaiting_approval" else []
+        )
     if sampler.error is not None:
         msg = f"Memory sampling failed: {sampler.error}"
         raise MeasurementError(msg)
@@ -417,6 +442,7 @@ def _measure_job(web_url: str, tenant_id: str) -> list[tuple[bool, str]]:
             f"peak memory: {peak:.2f} GB over {len(sampler.host_gb)} samples "
             f"(limit {PEAK_MEMORY_LIMIT_GB} GB)",
         ),
+        *analysis,
     ]
 
 
