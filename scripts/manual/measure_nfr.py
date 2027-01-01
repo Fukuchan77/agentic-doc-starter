@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +24,7 @@ from uuid import uuid4
 import httpx
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,6 +40,8 @@ MEASURED_CALLS = 200
 MEMORY_SAMPLE_INTERVAL_SECONDS = 1.0
 POLL_INTERVAL_SECONDS = 0.5
 PS_COLUMNS = 4
+TOP_ROW = re.compile(r"\s*(\d+)\s+(\d+)([BKMG])[+-]?\s*")
+TOP_UNIT_KIB = {"B": 1 / 1024, "K": 1.0, "M": 1024.0, "G": 1024.0**2}
 EXIT_PASS, EXIT_FAIL, EXIT_NOT_RUN = 0, 1, 3
 
 LATENCY_ENDPOINTS = (
@@ -79,18 +83,18 @@ def evaluate_latency_p95(
 
 
 def evaluate_peak_memory_gb(
-    host_rss_gb_samples: Sequence[float],
-    container_rss_gb_samples: Sequence[float],
+    host_gb_samples: Sequence[float],
+    container_gb_samples: Sequence[float],
     limit_gb: float = PEAK_MEMORY_LIMIT_GB,
 ) -> tuple[bool, float]:
-    """Sum paired host and container RSS samples and evaluate peak against limit_gb."""
-    if len(host_rss_gb_samples) != len(container_rss_gb_samples):
+    """Sum paired host and container memory samples and evaluate peak against limit_gb."""
+    if len(host_gb_samples) != len(container_gb_samples):
         msg = "Host and container sample sequences must have equal length"
         raise ValueError(msg)
-    if not host_rss_gb_samples:
+    if not host_gb_samples:
         msg = "Cannot evaluate peak memory of empty samples"
         raise ValueError(msg)
-    totals = [h + c for h, c in zip(host_rss_gb_samples, container_rss_gb_samples, strict=True)]
+    totals = [h + c for h, c in zip(host_gb_samples, container_gb_samples, strict=True)]
     peak = max(totals)
     return (peak <= limit_gb, peak)
 
@@ -122,13 +126,26 @@ def _with_descendants(rows: dict[int, tuple[int, float, str]], roots: set[int]) 
         selected |= children
 
 
-def sum_ps_rss_kib(
+def parse_top_footprint_kib(top_output: str) -> dict[int, float]:
+    """Parse macOS `top -l 1 -stats pid,mem` into {pid: physical footprint in KiB}."""
+    matches = (TOP_ROW.fullmatch(line) for line in top_output.splitlines())
+    footprints = {int(m[1]): int(m[2]) * TOP_UNIT_KIB[m[3]] for m in matches if m}
+    if not footprints:
+        msg = "No process rows in top output"
+        raise ValueError(msg)
+    return footprints
+
+
+def sum_stack_memory_kib(
     ps_output: str,
+    footprints_kib: Mapping[int, float] | None = None,
     include: Sequence[str] = STACK_PROCESS_PATTERNS,
     exclude: Sequence[str] = CONTAINER_PROCESS_PATTERNS,
 ) -> float:
-    """Sum the RSS (KiB) of the local stack and its child processes.
+    """Sum the memory (KiB) of the local stack and its child processes.
 
+    A process counts with its footprint when one is given, otherwise with its RSS. On
+    macOS the RSS leaves out GPU memory, which is where MLX keeps the model weights.
     On Linux, container processes also show up in `ps`. They are counted from
     `docker stats`, so everything below a container shim is left out here.
     """
@@ -139,7 +156,8 @@ def sum_ps_rss_kib(
 
     selected = _with_descendants(rows, matching(include))
     selected -= _with_descendants(rows, matching(exclude))
-    return sum(rows[pid][1] for pid in selected)
+    footprints = footprints_kib or {}
+    return sum(footprints.get(pid, rows[pid][1]) for pid in selected)
 
 
 def parse_docker_stats_mib(stats_output: str) -> float:
@@ -299,14 +317,21 @@ class MemorySampler:
 
     def _loop(self) -> None:
         try:
-            with ThreadPoolExecutor(max_workers=2) as pool:
+            on_macos = platform.system() == "Darwin"
+            with ThreadPoolExecutor(max_workers=3) as pool:
                 while True:
                     started = time.monotonic()
                     ps = pool.submit(_run_command, "ps", "-axo", "pid=,ppid=,rss=,args=")
+                    top = (
+                        pool.submit(_run_command, "top", "-l", "1", "-stats", "pid,mem")
+                        if on_macos
+                        else None
+                    )
                     stats = pool.submit(
                         _run_command, "docker", "stats", "--no-stream", "--format", "{{.MemUsage}}"
                     )
-                    host = sum_ps_rss_kib(ps.result()) * 1024 / 1e9
+                    footprints = parse_top_footprint_kib(top.result()) if top else None
+                    host = sum_stack_memory_kib(ps.result(), footprints) * 1024 / 1e9
                     container = parse_docker_stats_mib(stats.result()) * 1024**2 / 1e9
                     self.host_gb.append(host)
                     self.container_gb.append(container)
