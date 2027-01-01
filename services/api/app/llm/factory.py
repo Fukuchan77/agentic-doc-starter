@@ -14,7 +14,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic_ai import Agent, ToolOutput
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from app.config.settings import Settings
@@ -24,6 +24,12 @@ from app.config.settings import Settings
 pydantic_ai.BANNER_ENABLED = False
 
 type LlmModel = Model
+
+# After a long thinking phase the local Granite model can wrap its tool call in `<tools>`
+# instead of `<tool_call>`. mlx-lm then returns plain text and the structured output is lost.
+MLX_MODEL_SETTINGS = OpenAIChatModelSettings(
+    extra_body={"chat_template_kwargs": {"enable_thinking": False}}
+)
 
 # What an agent run raises when the model's output cannot be turned into the output type.
 INVALID_OUTPUT_ERRORS: tuple[type[Exception], ...] = (UnexpectedModelBehavior, ValidationError)
@@ -72,6 +78,7 @@ def build_pydantic_model(
         return OpenAIChatModel(
             model_name=model_name,
             provider=OpenAIProvider(base_url=settings.mlx_base_url, api_key="mlx-local"),
+            settings=MLX_MODEL_SETTINGS,
         )
     # Cloud providers (azure:, anthropic:, google:) follow Pydantic AI native specs.
     return spec
