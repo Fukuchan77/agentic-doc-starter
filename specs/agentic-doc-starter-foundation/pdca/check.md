@@ -15,7 +15,7 @@
 | PR ごとに CodeQL を行う | `main` 向けの PR #11 で初めて実行し、`03bd1d7` で成功。機能ブランチ向けの PR では動かない | ⚠️ |
 | 日次の脆弱性診断、週次の先行検証 | GitHub 上で未実行。`main` にワークフローがない。確認済みなのは構造の検査と、一部の手順のローカル実行だけ | ⚠️ |
 | MLX の実モデル疎通 | 2 件の不具合を直し、4 件が成功（修正後に計 4 回）。MLX での E2E 4 件と NFR 計測も成功 | ✅ |
-| Linux / WSL2 で MLX 以外が動く | `NOT_RUN`（環境がない） | ⚠️ |
+| Linux / WSL2 で MLX 以外が動く | Linux コンテナで確認（通し時間は未達）、WSL2 は `NOT_RUN`（`linux-verification.md`） | ⚠️ |
 
 ## Test & Quality Outcomes
 
@@ -82,7 +82,7 @@ MLX の検証の経過（日本時間）:
 - タスクへの対応付け: 165/165（100%）。`traceability.md` による。対応付けは、実環境で確認したことを意味しない
 - 実環境での確認が残るもの:
   - 13.1（Dependabot）、13.3・13.4（日次診断）、13.8（先行検証）
-  - 非機能要件の Portability（Linux / WSL2）
+  - 非機能要件の Portability（WSL2。Linux はコンテナで確認し、通し時間は未達）
 
 ## Deviations from Design
 

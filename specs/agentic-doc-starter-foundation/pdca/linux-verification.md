@@ -33,7 +33,7 @@ README の `cp .env.example .env` → `mise run setup` → `mise run dev:infra` 
 
 - 応答時間 p95: 8 エンドポイントすべて 5 ms 以下（上限 200 ms）
 - ピークメモリ: 6.93 GB（上限 15.5 GB）
-- parse から承認待ちまで: 180.2 秒の時点で分析中（上限 180 秒）。GPU のない 4 CPU での結果で、目標の Apple Silicon では未計測
+- parse から承認待ちまで: 180.2 秒の時点で分析中（上限 180 秒）。GPU のない 4 CPU での結果。Apple Silicon では上限内だった（`check.md`）
 
 時間切れについて: API のログには `Document analysis failed: reason=timeout` が出ていた。PDF の解析ではなく、CPU での LLM の分析が上限に近いことが原因と考えられる（推定）。
 
@@ -41,5 +41,5 @@ README の `cp .env.example .env` → `mise run setup` → `mise run dev:infra` 
 
 ## 残り
 
-- 速いマシン（または目標の Apple Silicon）で通し時間を計測する
-- WSL2、MLX
+- GPU のある、または速い Linux 機で通し時間を計測する
+- WSL2
