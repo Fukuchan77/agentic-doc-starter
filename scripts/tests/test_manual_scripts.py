@@ -206,12 +206,19 @@ esac
 
 
 def _mlx_all_ok_curl() -> str:
-    """Return curl stub body where MLX is up with model and Ollama has 0 loaded models."""
+    """Return curl stub body where MLX answers and Ollama has 0 loaded models.
+
+    The model list is empty because mlx-lm leaves out models whose weights are one file.
+    """
     return """\
 url="${@: -1}"
 case "$url" in
   *8080/v1/models*)
-    echo '{"object":"list","data":[{"id":"ibm-granite/granite-4.2-8b-q4-mlx"}]}'
+    echo '{"object":"list","data":[]}'
+    exit 0
+    ;;
+  *8080/v1/chat/completions*)
+    echo '{"object":"chat.completion","choices":[{"index":0}]}'
     exit 0
     ;;
   *11434/api/ps*)
@@ -381,7 +388,11 @@ case "$url" in
     exit 0
     ;;
   *8080/v1/models*)
-    echo '{"object":"list","data":[{"id":"ibm-granite/granite-4.2-8b-q4-mlx"}]}'
+    echo '{"object":"list","data":[]}'
+    exit 0
+    ;;
+  *8080/v1/chat/completions*)
+    echo '{"object":"chat.completion","choices":[{"index":0}]}'
     exit 0
     ;;
   *)
@@ -467,6 +478,37 @@ def test_preflight_mlx_apple_silicon_and_macos_15_checks(tmp_path: Path) -> None
     assert any(
         line.startswith("MISSING macos_version -> ") for line in res_old_mac.stdout.splitlines()
     )
+
+
+def test_preflight_mlx_model_check_asks_the_model_for_a_completion(tmp_path: Path) -> None:
+    """Only a completion proves the model; a name outside the allowlist is never sent."""
+    log_requests = 'printf "%s\\n" "$*" >> "$HOME/curl.log"\n'
+    listed_but_failing = """\
+url="${@: -1}"
+case "$url" in
+  *8080/v1/models*) echo '{"data":[{"id":"ibm-granite/granite-4.2-8b-q4-mlx"}]}' ;;
+  *11434/api/ps*) echo '{"models":[]}' ;;
+  *) exit 22 ;;
+esac
+"""
+    allowed = "ibm-granite/granite-4.2-8b-q4-mlx"
+    cases = [
+        ("answers", _mlx_all_ok_curl(), allowed, 0, True),
+        ("fails", listed_but_failing, allowed, 3, True),
+        ("not_allowed", _mlx_all_ok_curl(), "example/not-allowed", 3, False),
+    ]
+    for name, curl, model, code, probed in cases:
+        env, _ = _make_stub_env(
+            tmp_path / name,
+            curl_script=log_requests + curl,
+            extra_env={"MLX_MODEL_NAME": model},
+        )
+        res = _run_script(PREFLIGHT_SCRIPT, ["mlx"], env)
+        assert res.returncode == code, name + res.stdout + res.stderr
+        prefix = "OK mlx_model (" if code == 0 else "MISSING mlx_model -> "
+        assert any(line.startswith(prefix) for line in res.stdout.splitlines()), name
+        requests = (tmp_path / name / "curl.log").read_text(encoding="utf-8")
+        assert ("/chat/completions" in requests) is probed, name
 
 
 def test_preflight_e2e_and_nfr_checks(tmp_path: Path) -> None:
@@ -729,11 +771,46 @@ def test_live_llm_prerequisites_name_each_missing_item() -> None:
     assert missing(ollama, both) == ["mlx_stopped"]
     assert missing({**ollama, "LOCAL_RAM_PROFILE": "24gb"}, both) == []
 
-    mlx = {"MANUAL_LLM_BACKEND": "mlx", "MLX_MODEL_NAME": "m1"}
-    assert missing(mlx, {MLX_MODELS_URL: model, OLLAMA_LOADED_URL: {"models": []}}) == []
-    assert missing(mlx, {MLX_MODELS_URL: model, OLLAMA_LOADED_URL: {"models": [{}]}}) == [
-        "ollama_stopped"
-    ]
+
+def test_live_mlx_prerequisites_rely_on_an_answer_not_the_model_list() -> None:
+    """An empty model list is fine when the model answers, and a listed silent model is not."""
+    mod = _load_live_conftest()
+    env = {"MANUAL_LLM_BACKEND": "mlx", "MLX_MODEL_NAME": "m1"}
+    probed: list[str] = []
+
+    def missing(answers: dict[str, Any], *, answering: bool) -> list[str]:
+        def probe(model: str) -> bool:
+            probed.append(model)
+            return answering
+
+        return [line.split()[1] for line in mod.missing_prerequisites(env, answers.get, probe)]
+
+    empty: dict[str, Any] = {"data": []}
+    listed = {"data": [{"id": "m1"}]}
+    assert missing({MLX_MODELS_URL: empty}, answering=True) == []
+    assert missing({MLX_MODELS_URL: listed}, answering=False) == ["mlx_model"]
+    loaded = {MLX_MODELS_URL: empty, OLLAMA_LOADED_URL: {"models": [{}]}}
+    assert missing(loaded, answering=True) == ["ollama_stopped"]
+    assert probed == ["m1"] * 3
+
+    assert missing({}, answering=True) == ["mlx_backend"]
+    assert probed == ["m1"] * 3
+
+
+def test_live_mlx_probe_sends_only_allowlisted_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server loads, and may download, any model it is asked for."""
+    mod = _load_live_conftest()
+    requests: list[Any] = []
+
+    def refuse(request: Any, **_kwargs: Any) -> Any:
+        requests.append(request)
+        raise mod.urllib.error.URLError("refused")
+
+    monkeypatch.setattr(mod.urllib.request, "urlopen", refuse)
+    assert mod.mlx_model_answers("example/not-allowed") is False
+    assert requests == []
+    assert mod.mlx_model_answers("ibm-granite/granite-4.2-8b-q4-mlx") is False
+    assert [r.full_url for r in requests] == ["http://127.0.0.1:8080/v1/chat/completions"]
 
 
 def test_live_llm_session_exits_with_not_run_code(monkeypatch: pytest.MonkeyPatch) -> None:

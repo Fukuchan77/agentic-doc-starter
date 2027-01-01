@@ -12,11 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from app.config.settings import ALLOWED_CHAT_MODELS
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 MLX_BASE_URL = "http://127.0.0.1:8080"
+MLX_PROBE_TIMEOUT_SECONDS = 120
 NOT_RUN_EXIT_CODE = 3
 
 
@@ -29,6 +32,30 @@ def _fetch_json(url: str) -> Any | None:
             return json.loads(resp.read())
     except urllib.error.URLError, TimeoutError, OSError, ValueError:
         return None
+
+
+def mlx_model_answers(model: str) -> bool:
+    """Return whether the MLX server completes one token with the model.
+
+    `/v1/models` cannot tell: mlx-lm lists only models that have a weight index file, so a
+    working model whose weights are a single file is never listed. The server loads, and may
+    download, any model a request names, so only allowlisted models are sent.
+    """
+    if f"mlx:{model}" not in ALLOWED_CHAT_MODELS:
+        return False
+    body = {"model": model, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1}
+    request = urllib.request.Request(  # noqa: S310 - loopback only
+        f"{MLX_BASE_URL}/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(  # noqa: S310 - loopback only
+            request, timeout=MLX_PROBE_TIMEOUT_SECONDS
+        ) as resp:
+            return bool(json.loads(resp.read()).get("choices"))
+    except urllib.error.URLError, TimeoutError, OSError, ValueError:
+        return False
 
 
 def active_backend(env: Mapping[str, str]) -> str:
@@ -47,7 +74,9 @@ def active_model_spec(env: Mapping[str, str]) -> str:
 
 
 def missing_prerequisites(
-    env: Mapping[str, str], fetch: Callable[[str], Any | None] = _fetch_json
+    env: Mapping[str, str],
+    fetch: Callable[[str], Any | None] = _fetch_json,
+    mlx_answers: Callable[[str], bool] = mlx_model_answers,
 ) -> list[str]:
     """Return one `MISSING <item> -> <command>` line per unmet prerequisite."""
     backend = active_backend(env)
@@ -64,9 +93,11 @@ def missing_prerequisites(
     if not model:
         variable = "MLX_MODEL_NAME" if is_mlx else "LLM_PROFILE_FAST"
         lines.append(f"MISSING {backend}_model -> Set {variable} (see .env.example)")
+    elif is_mlx:
+        if listing is not None and not mlx_answers(model):
+            lines.append("MISSING mlx_model -> mise run mlx:serve")
     elif listing is not None and model not in {m["id"] for m in listing.get("data") or []}:
-        pull = "mise run mlx:serve" if is_mlx else f"ollama pull {model}"
-        lines.append(f"MISSING {backend}_model -> {pull}")
+        lines.append(f"MISSING ollama_model -> ollama pull {model}")
 
     # 16 GB machines cannot hold both runtimes' models at once.
     if env.get("LOCAL_RAM_PROFILE", "16gb") == "16gb":

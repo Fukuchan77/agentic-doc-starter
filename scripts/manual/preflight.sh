@@ -24,6 +24,9 @@ case "$target" in
     ;;
 esac
 
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODEL_ALLOWLIST="${REPO_ROOT}/packages/config/src/model-allowlist.ts"
+
 missing_count=0
 
 ok() {
@@ -142,13 +145,11 @@ check_ollama_backend_and_model() {
 
 check_ollama_exclusivity() {
   if [ "$ram_profile" = "16gb" ]; then
-    local mlx_json compact
-    mlx_json="$(curl -fsS --max-time 3 "${mlx_base}/models" 2>/dev/null || true)"
-    compact="$(printf '%s' "$mlx_json" | tr -d '[:space:]')"
-    if [ -z "$compact" ] || printf '%s' "$compact" | grep -Fq '"data":[]'; then
-      ok "mlx_stopped"
-    else
+    # Any answer means a model is loaded; the list itself can be empty (see mlx_model_answers).
+    if curl -fsS --max-time 3 "${mlx_base}/models" >/dev/null 2>&1; then
       missing "mlx_stopped" "Stop the MLX server before running Ollama on 16gb profile"
+    else
+      ok "mlx_stopped"
     fi
   else
     ok "ram_profile_exclusivity (${ram_profile} allows coexistence)"
@@ -179,6 +180,14 @@ check_mlx_host() {
   fi
 }
 
+# Ask for one token instead of reading /v1/models: mlx-lm lists only models that have a
+# weight index file, so a working model whose weights are a single file is never listed.
+mlx_model_answers() {
+  curl -fsS --max-time 120 -H "Content-Type: application/json" \
+    -d "{\"model\":\"${mlx_model}\",\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}],\"max_tokens\":1}" \
+    "${mlx_base}/chat/completions" 2>/dev/null | grep -Fq '"choices"'
+}
+
 check_mlx_backend_and_model() {
   local models_json
   models_json="$(curl -fsS --max-time 3 "${mlx_base}/models" 2>/dev/null || true)"
@@ -190,7 +199,10 @@ check_mlx_backend_and_model() {
 
   if [ -z "$mlx_model" ]; then
     missing "mlx_model" "Set MLX_MODEL_NAME (see .env.example)"
-  elif [ -n "$models_json" ] && printf '%s' "$models_json" | grep -Fq "\"${mlx_model}\""; then
+  elif ! grep -Fq "\"mlx:${mlx_model}\"" "$MODEL_ALLOWLIST"; then
+    # The server loads, and may download, any model a request names.
+    missing "mlx_model" "Set MLX_MODEL_NAME to an allowlisted MLX model (see .env.example)"
+  elif [ -n "$models_json" ] && mlx_model_answers; then
     ok "mlx_model (${mlx_model})"
   else
     missing "mlx_model" "mise run mlx:serve"
@@ -282,8 +294,9 @@ case "$target" in
     ;;
   mlx)
     check_mlx_host
-    check_mlx_backend_and_model
+    # Before the model check: its completion takes several hundred MiB for a few seconds.
     check_free_memory
+    check_mlx_backend_and_model
     check_mlx_exclusivity
     ;;
   e2e)
@@ -293,12 +306,12 @@ case "$target" in
     ;;
   nfr)
     check_infra_and_services
+    check_free_memory
     if [[ "$ollama_profile" == mlx:* ]]; then
       check_mlx_backend_and_model
     else
       check_ollama_backend_and_model
     fi
-    check_free_memory
     ;;
 esac
 
