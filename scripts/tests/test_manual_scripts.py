@@ -738,6 +738,18 @@ def test_measure_nfr_reports_not_run_and_passes_on_the_runner_exit_code(tmp_path
         assert "measure_nfr.py" in (logs / "uv.log").read_text(encoding="utf-8")
 
 
+def test_run_nfr_checks_prerequisites_once(tmp_path: Path) -> None:
+    """A second check would fail on MLX: the first one uses the model and takes memory."""
+    curl_log = tmp_path / "curl.log"
+    env, logs = _make_stub_env(
+        tmp_path, curl_script=f"printf '%s\\n' \"$*\" >> '{curl_log}'\n{_e2e_all_ok_curl()}"
+    )
+    res = _run_script(RUN_SCRIPT, ["nfr"], env)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "measure_nfr.py" in (logs / "uv.log").read_text(encoding="utf-8")
+    assert curl_log.read_text(encoding="utf-8").count("8000/health") == 1
+
+
 def _load_live_conftest() -> Any:
     path = REPO_ROOT / "services" / "api" / "manual_tests" / "conftest.py"
     spec = importlib.util.spec_from_file_location("manual_live_conftest", path)

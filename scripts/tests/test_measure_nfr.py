@@ -83,12 +83,68 @@ LINUX_PS = """\
 
 def test_ps_sum_covers_stack_descendants_only() -> None:
     mod = _load_module()
-    assert mod.sum_ps_rss_kib(MACOS_PS) == 10000 + 102400 + 204800 + 51200 + 409600
+    assert mod.sum_stack_memory_kib(MACOS_PS) == 10000 + 102400 + 204800 + 51200 + 409600
 
 
 def test_ps_sum_leaves_container_processes_to_docker_stats() -> None:
     mod = _load_module()
-    assert mod.sum_ps_rss_kib(LINUX_PS) == 10000 + 102400
+    assert mod.sum_stack_memory_kib(LINUX_PS) == 10000 + 102400
+
+
+MACOS_TOP = """\
+Processes: 631 total, 2 running, 629 sleeping, 3099 threads
+PhysMem: 6348M used (1794M wired, 932M compressor), 9463M unused.
+
+PID   MEM
+300   900M
+201   5G+
+200   60M-
+102   512K
+101   2048B
+"""
+
+
+def test_footprint_replaces_rss_so_gpu_memory_is_counted() -> None:
+    mod = _load_module()
+    footprints = mod.parse_top_footprint_kib(MACOS_TOP)
+    assert footprints == {
+        300: 900 * 1024,
+        201: 5 * 1024**2,
+        200: 60 * 1024,
+        102: 512,
+        101: 2,
+    }
+    # 100 ended before `top` ran, so its RSS stays; 300 is not part of the stack.
+    expected = 10000 + 2 + 512 + 60 * 1024 + 5 * 1024**2
+    assert mod.sum_stack_memory_kib(MACOS_PS, footprints) == expected
+
+
+def test_footprint_parser_refuses_output_without_processes() -> None:
+    mod = _load_module()
+    with pytest.raises(ValueError, match="top"):
+        mod.parse_top_footprint_kib("Processes: 631 total\n\nPID   MEM\n")
+
+
+@pytest.mark.parametrize(
+    ("system", "host_kib"),
+    [
+        ("Darwin", 10000 + 2 + 512 + 60 * 1024 + 5 * 1024**2),
+        ("Linux", 10000 + 102400 + 204800 + 51200 + 409600),
+    ],
+)
+def test_sampler_reads_the_footprint_on_macos_only(
+    monkeypatch: pytest.MonkeyPatch, system: str, host_kib: int
+) -> None:
+    mod = _load_module()
+    answers = {"ps": MACOS_PS, "docker": "512MiB / 1GiB\n"}
+    if system == "Darwin":
+        answers["top"] = MACOS_TOP
+    monkeypatch.setattr(mod.platform, "system", lambda: system)
+    monkeypatch.setattr(mod, "_run_command", lambda name, *_args: answers[name])
+    with mod.MemorySampler() as sampler:
+        pass
+    assert sampler.error is None
+    assert sampler.host_gb[0] == pytest.approx(host_kib * 1024 / 1e9)
 
 
 def test_docker_stats_units() -> None:
@@ -214,6 +270,52 @@ def test_run_one_job_waits_for_approval_or_a_terminal_status(
     assert mod.run_one_job(ok, "t", b"%PDF-1.4", 5.0)[0] == "awaiting_approval"
     assert mod.run_one_job(_job_client(["failed"]), "t", b"%PDF-1.4", 5.0)[0] == "failed"
     assert mod.run_one_job(_job_client(["parsing"]), "t", b"%PDF-1.4", -1.0)[0] == "parsing"
+
+
+def _finished_job_client(check_codes: list[str] | None) -> httpx.Client:
+    """A web app whose job reaches approval; `None` leaves the job out of the pending list."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/dev/identity":
+            return httpx.Response(204)
+        if request.url.path == "/api/approvals":
+            checks = [{"rule_code": code} for code in check_codes or []]
+            item = {"jobId": "job-1", "proposal": {"deterministic_checks": checks}}
+            return httpx.Response(200, json=[] if check_codes is None else [item])
+        if request.method == "POST":
+            return httpx.Response(202, json={"jobId": "job-1", "status": "queued"})
+        return httpx.Response(200, json={"jobId": "job-1", "status": "awaiting_approval"})
+
+    return httpx.Client(base_url="http://web.test", transport=httpx.MockTransport(handle))
+
+
+@pytest.mark.parametrize(
+    ("check_codes", "passed"),
+    [
+        (["AMOUNT_ARITHMETIC"], True),
+        (["LLM_ANALYSIS_FAILED"], False),
+        (["DOCUMENT_EXCEEDS_CONTEXT"], False),
+    ],
+)
+def test_a_job_routed_to_manual_review_without_analysis_is_not_a_pass(
+    monkeypatch: pytest.MonkeyPatch, check_codes: list[str], passed: bool
+) -> None:
+    mod = _load_module()
+    answers = {"ps": MACOS_PS, "docker": "512MiB / 1GiB\n"}
+    monkeypatch.setattr(mod.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(mod, "_run_command", lambda name, *_args: answers[name])
+    monkeypatch.setattr(mod, "make_sample_pdf", lambda: b"%PDF-1.4")
+    client = _finished_job_client(check_codes)
+    monkeypatch.setattr(mod.httpx, "Client", lambda **_kwargs: client)
+    results = mod._measure_job("http://web.test", "t")
+    analysis = [ok for ok, text in results if text.startswith("analysis:")]
+    assert analysis == [passed]
+
+
+def test_a_finished_job_missing_from_the_pending_list_stops_the_measurement() -> None:
+    mod = _load_module()
+    with pytest.raises(mod.MeasurementError, match="pending"):
+        mod.check_analysis(_finished_job_client(None), "t", "job-1")
 
 
 def test_sample_pdf_has_three_pages() -> None:
