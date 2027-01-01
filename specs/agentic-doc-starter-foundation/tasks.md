@@ -660,4 +660,4 @@ _Traces:_ REQ-012, REQ-014, REQ-015, REQ-016, DES-C19, DES-C21
 
 - 17.1 スキップ 0、契約の差分なし、主要な判定 5 件を壊すとすべて gate が失敗することを確認した。
 - 17.2 ollama は `PASS`。mlx・e2e・nfr・Linux / WSL2 は前提が足りず `NOT_RUN`。不足とコマンドは `pdca/do.md` にある。
-- 17.2 後日の Linux での確認（2027-01-01、一部は代替あり）は `pdca/linux-verification.md` にある。
+- 17.2 後日の Linux での確認（2027-01-01、通し時間は未達）は `pdca/linux-verification.md` にある。
