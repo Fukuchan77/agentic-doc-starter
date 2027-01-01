@@ -1,0 +1,151 @@
+[tools]
+node = "26.15.1"
+pnpm = "12.31.0"
+python = "3.14"
+uv = "0.14.0"
+
+[env]
+# Every mise task (dev:*, test:*) reads the root .env; the services run from their own directories.
+_.file = ".env"
+OLLAMA_NO_CLOUD = "1"
+OLLAMA_HOST = "127.0.0.1:11434"
+UV_MALWARE_CHECK = "1"
+# Keeps Pydantic AI (including its CLI) from asking info.pydantic.dev for new releases.
+PYDANTIC_AI_NO_VERSION_CHECK = "1"
+
+[tasks."check:prereqs"]
+description = "Verify host tools that uv and pnpm cannot install (Tesseract and its languages)"
+run = "bash scripts/check-prereqs.sh"
+
+[tasks.setup]
+description = "Install TypeScript and Python dependencies across all workspaces"
+run = """
+pnpm install --frozen-lockfile || pnpm install
+uv sync --directory services/api --all-groups
+uv sync --directory services/doc --all-groups
+bash scripts/check-prereqs.sh
+"""
+
+[tasks."contracts:gen"]
+description = "Export OpenAPI & SSE schemas from services/api and generate TS types (isolated TS6)"
+run = "bash scripts/sync-contracts.sh"
+
+[tasks."contracts:check"]
+description = "Regenerate OpenAPI & SSE contracts and fail if generated files drift"
+run = """
+bash scripts/sync-contracts.sh
+git diff --exit-code packages/schemas/src/generated
+"""
+
+[tasks."lint:ts"]
+description = "Run Biome check and TypeScript 7 typecheck across JS/TS workspace"
+run = """
+pnpm exec biome check .
+pnpm -r run typecheck
+"""
+
+[tasks."lint:py"]
+description = "Run Ruff and Pyright strict across services/api and services/doc"
+run = """
+uv run --directory services/api ruff check . ../../scripts
+uv run --directory services/api ruff format --check . ../../scripts
+uv run --directory services/api pyright
+uv run --directory services/doc ruff check .
+uv run --directory services/doc ruff format --check .
+uv run --directory services/doc pyright
+"""
+
+[tasks."test:ts"]
+description = "Run TypeScript unit and contract drift tests and enforce zero skipped/todo tests"
+run = """
+set -eu
+REPORT_DIR="$(mktemp -d)"
+trap 'rm -rf "$REPORT_DIR"' EXIT
+pnpm --filter @starter/web run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/web.json"
+pnpm --filter @starter/worker run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/worker.json"
+pnpm --filter @starter/config run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/config.json"
+pnpm --filter @starter/schemas run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/schemas.json"
+pnpm --filter @starter/service-clients run test --reporter=default --reporter=json --outputFile="$REPORT_DIR/service-clients.json"
+node scripts/assert-no-skipped-tests.mjs "$REPORT_DIR"/*.json
+"""
+
+[tasks."test:py"]
+description = "Run hermetic Python unit tests (HF_HUB_OFFLINE=1)"
+run = """
+uv run --directory services/api pytest
+uv run --directory services/doc pytest
+"""
+
+[tasks."test:scripts"]
+description = "Run pytest for the repository scripts in the services/api environment"
+run = "uv run --directory services/api pytest --no-cov ../../scripts/tests"
+
+[tasks."guard:policy"]
+description = "Enforce no hardcoded model IDs, allowlist sync, and US/EU/JP origin/OCR policy"
+run = """
+bash scripts/forbid-model-ids.sh
+uv run --directory services/api python ../../scripts/check-origin-policy.py
+uv run --directory services/api python ../../scripts/check-allowlist-sync.py
+"""
+
+[tasks."test:integration"]
+description = "Run loopback integration tests across Worker, Agent API, and Document Service"
+run = """
+set -eu
+REPORT_DIR="$(mktemp -d)"
+trap 'rm -rf "$REPORT_DIR"' EXIT
+pnpm --filter @starter/worker run test:integration --reporter=default --reporter=json --outputFile="$REPORT_DIR/worker-integration.json"
+node scripts/assert-no-skipped-tests.mjs "$REPORT_DIR/worker-integration.json"
+"""
+
+[tasks.gate]
+description = "Run full local quality gate"
+depends = ["lint:ts", "lint:py", "test:ts", "test:py", "test:scripts", "guard:policy", "contracts:check", "test:integration"]
+
+[tasks.ci]
+description = "Alias for gate"
+depends = ["gate"]
+
+[tasks."test:manual:ollama"]
+description = "Run manual Ollama smoke test (not part of gate)"
+run = "bash scripts/manual/run.sh ollama"
+
+[tasks."test:manual:mlx"]
+description = "Run manual MLX smoke test (not part of gate)"
+run = "bash scripts/manual/run.sh mlx"
+
+[tasks."test:manual:e2e"]
+description = "Run manual Playwright E2E test (not part of gate)"
+run = "bash scripts/manual/run.sh e2e"
+
+[tasks."test:manual:nfr"]
+description = "Run manual NFR benchmark test (not part of gate)"
+run = "bash scripts/manual/run.sh nfr"
+
+[tasks."dev:infra"]
+description = "Start local Postgres 18 (pgvector), Valkey 9.2, and Azurite 3.38"
+run = "docker compose up -d"
+
+[tasks."dev:api"]
+description = "Run services/api FastAPI dev server on 127.0.0.1:8000"
+run = "uv run --directory services/api uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000 --reload"
+
+[tasks."dev:doc"]
+description = "Run services/doc FastAPI dev server on 127.0.0.1:8001"
+run = "uv run --directory services/doc uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload"
+
+[tasks."dev:web"]
+description = "Run apps/web Next.js 16.5 dev server"
+run = "pnpm --filter @starter/web run dev"
+
+[tasks."dev:worker"]
+description = "Run apps/worker Inngest Connect worker"
+run = "pnpm --filter @starter/worker run dev"
+
+[tasks."mlx:serve"]
+description = "Start isolated Apple Silicon MLX server (mlx-lm via uvx)"
+run = "bash scripts/mlx-serve.sh mlx-lm"
+
+[tasks."mlx:serve:vllm"]
+description = "Start isolated Apple Silicon vllm-mlx server (experimental, via uvx)"
+run = "bash scripts/mlx-serve.sh vllm-mlx"

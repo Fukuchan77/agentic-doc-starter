@@ -1,0 +1,81 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app_dev_password
+      POSTGRES_DB: agentic_starter
+    mem_limit: 512m
+    volumes:
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d agentic_starter"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:9.2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    command:
+      [
+        "valkey-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "192mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:10000:10000"
+      - "127.0.0.1:10001:10001"
+      - "127.0.0.1:10002:10002"
+    command: [
+        "azurite",
+        "--blobHost",
+        "0.0.0.0",
+        "--queueHost",
+        "0.0.0.0",
+        "--tableHost",
+        "0.0.0.0",
+        "--skipApiVersionCheck",
+        # Stops Azurite from reporting usage to Microsoft (no data leaves the machine).
+        "--disableTelemetry",
+      ]
+    mem_limit: 320m
+    volumes:
+      - azurite_data:/data
+
+  inngest:
+    image: inngest/inngest:v1.60.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8288:8288"
+      - "127.0.0.1:8289:8289"
+    command: ["inngest", "dev", "--no-discovery"]
+    environment:
+      # Stops the Dev Server from calling inn.gs (no data leaves the machine).
+      DO_NOT_TRACK: "1"
+    mem_limit: 256m
+
+volumes:
+  pg_data:
+  azurite_data:

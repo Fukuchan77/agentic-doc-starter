@@ -1,0 +1,19 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Supply-chain hardening (pnpm 12.x)
+minimumReleaseAge: 4320
+blockExoticSubdeps: true
+strictDepBuilds: true
+# Fail the install, instead of only warning, when a project or dependency rejects this Node.js.
+engineStrict: true
+
+# Explicit build-script and agent-skill permissions (pnpm 12.11+)
+permissions:
+  # protobufjs postinstall only performs optional version checks; block execution.
+  protobufjs:
+    build: false
+  # Block automatic linking of third-party Agent Skills by default (set true to opt in).
+  ai:
+    skills: false

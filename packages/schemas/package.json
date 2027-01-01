@@ -1,0 +1,22 @@
+{
+  "name": "@starter/schemas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "openapi:gen": "openapi-typescript ./src/generated/api-service.openapi.snapshot.json -o ./src/generated/api-service.ts",
+    "typecheck": "echo '[@starter/schemas] source-only package: checked transitively by consumers'",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "6.0.3"
+  }
+}

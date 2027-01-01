@@ -1,0 +1,100 @@
+[project]
+name = "starter-agent-api"
+version = "0.1.0"
+description = "FastAPI + Pydantic AI inference, deterministic validation, and HITL audit service"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "fastapi>=0.150.0",
+  "httpx>=0.28.1",
+  "pydantic>=2.12.0",
+  "pydantic-ai-slim[anthropic,google,openai]>=2.0.0",
+  "pydantic-settings>=2.16.0",
+  "uvicorn[standard]>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Pinned so a developer's global setting does not leak into uv.lock (matches the current lock).
+exclude-newer = "24 hours"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "app"
+
+[dependency-groups]
+dev = [
+  "pip-audit>=2.10.1",
+  "pyright>=1.1.414",
+  "pytest>=9.1.1",
+  "pytest-asyncio>=1.4.0",
+  "pytest-cov>=7.1.0",
+  "pytest-env>=1.8.0",
+  "pyyaml>=6.0.5",
+  "ruff>=0.17.1",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = [
+  "E", "W", "F", "I", "B", "BLE", "UP", "RUF",
+  "S", "A", "SIM", "T20", "D", "N", "C4", "C90", "TC", "PT", "TID251",
+]
+ignore = ["E501", "D105", "D107"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/api/**/*.py" = ["TC001", "TC002", "TC003"]
+"app/main.py" = ["TC001", "TC002", "TC003"]
+"tests/**/*.py" = ["S101", "S105", "S106", "D", "TID251"]
+# The only module that may construct a model; it checks the allowlist first.
+"app/llm/factory.py" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pydantic_ai.Agent".msg = "Build agents through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.agent".msg = "Build agents through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.direct".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.exceptions".msg = "Use app.llm.factory.INVALID_OUTPUT_ERRORS; only the factory imports the model SDK."
+"pydantic_ai.embeddings".msg = "Build models through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.models".msg = "Build models through app.llm.factory, which enforces the model allowlist."
+"pydantic_ai.providers".msg = "Build models through app.llm.factory, which enforces the model allowlist."
+"anthropic".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+"google.genai".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+"openai".msg = "Call models through app.llm.factory, which enforces the model allowlist."
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic evaluates these annotations at runtime, so their imports must stay at module level.
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.pyright]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+include = ["app", "tests"]
+reportMissingTypeStubs = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+env = ["HF_HUB_OFFLINE=1"]
+filterwarnings = ["error::DeprecationWarning"]
+addopts = ["--cov=app", "--cov-branch", "--cov-fail-under=80"]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+relative_files = true

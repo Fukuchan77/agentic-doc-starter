@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ts-checks:
+    name: TypeScript (Biome / TS7 / Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome check .
+      - run: pnpm -r run typecheck
+      - run: mise run test:ts
+
+  py-api-checks:
+    name: Python services/api (Ruff / Pyright / Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: uv sync --directory services/api --all-groups --locked
+      - run: uv run --directory services/api ruff check . ../../scripts
+      - run: uv run --directory services/api ruff format --check . ../../scripts
+      - run: uv run --directory services/api pyright
+      - run: uv run --directory services/api pytest
+
+  py-doc-checks:
+    name: Python services/doc (Ruff / Pyright / Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: uv sync --directory services/doc --all-groups --locked
+      - run: uv run --directory services/doc ruff check .
+      - run: uv run --directory services/doc ruff format --check .
+      - run: uv run --directory services/doc pyright
+      - run: uv run --directory services/doc pytest
+
+  scripts-tests:
+    name: Repository scripts (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --directory services/api --all-groups --locked
+      # test_local_runtime loads DocSettings with the doc service's own interpreter.
+      - run: uv sync --directory services/doc --all-groups --locked
+      - run: uv run --directory services/api pytest --no-cov ../../scripts/tests
+
+  policy-and-contracts:
+    name: Contracts Drift & Origin/Model Policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --directory services/api --all-groups --locked
+      - run: bash scripts/forbid-model-ids.sh
+      - run: uv run --directory services/api python ../../scripts/check-origin-policy.py
+      - run: uv run --directory services/api python ../../scripts/check-allowlist-sync.py
+      - run: bash scripts/sync-contracts.sh
+      - name: Verify generated contracts have no drift
+        run: git diff --exit-code packages/schemas/src/generated
+
+  integration:
+    name: Integration Tests (Loopback Services)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --directory services/api --all-groups --locked
+      - run: uv sync --directory services/doc --all-groups --locked
+      - run: mise run test:integration
+
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - ts-checks
+      - py-api-checks
+      - py-doc-checks
+      - scripts-tests
+      - policy-and-contracts
+      - integration
+    steps:
+      - name: Verify all required checks succeeded
+        run: |
+          if [ "${{ needs.ts-checks.result }}" != "success" ] || \
+             [ "${{ needs.py-api-checks.result }}" != "success" ] || \
+             [ "${{ needs.py-doc-checks.result }}" != "success" ] || \
+             [ "${{ needs.scripts-tests.result }}" != "success" ] || \
+             [ "${{ needs.policy-and-contracts.result }}" != "success" ] || \
+             [ "${{ needs.integration.result }}" != "success" ]; then
+            echo "One or more CI jobs did not succeed (failed, skipped, or cancelled)."
+            exit 1
+          fi

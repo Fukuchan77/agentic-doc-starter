@@ -1,0 +1,21 @@
+{
+  "name": "@starter/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types src/start.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --project unit --coverage",
+    "test:integration": "vitest run --project integration"
+  },
+  "dependencies": {
+    "@starter/config": "workspace:*",
+    "@starter/schemas": "workspace:*",
+    "@starter/service-clients": "workspace:*",
+    "inngest": "4.28.1"
+  },
+  "devDependencies": {
+    "@inngest/test": "1.0.0"
+  }
+}

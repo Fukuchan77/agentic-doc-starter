@@ -1,0 +1,57 @@
+name: Prerelease Lane (Advisory)
+
+on:
+  schedule:
+    # Weekly Monday 05:00 JST (Sunday 20:00 UTC)
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prerelease-checks:
+    name: Node 27 / Python 3.15 Advisory Checks
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      # Override the stable runtimes pinned in mise.toml and .python-version.
+      MISE_NODE_VERSION: "27"
+      # Let "27" match alpha builds while no stable release exists.
+      MISE_PRERELEASES: "1"
+      UV_PYTHON: "3.15"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - name: Relax engine constraints in workflow working copy only
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (pkg.engines) pkg.engines.node = ">=26";
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            const ws = fs.readFileSync("pnpm-workspace.yaml", "utf8");
+            const relaxed = ws.replace("engineStrict: true", "engineStrict: false");
+            fs.writeFileSync("pnpm-workspace.yaml", relaxed);
+          '
+          for pyproject in services/api/pyproject.toml services/doc/pyproject.toml; do
+            python3 -c '
+              import sys, pathlib, re
+              p = pathlib.Path(sys.argv[1])
+              text = p.read_text(encoding="utf-8")
+              text = re.sub(r"requires-python\s*=\s*\"[^\"]+\"", "requires-python = \">=3.14\"", text)
+              p.write_text(text, encoding="utf-8")
+            ' "$pyproject"
+          done
+      - name: Run lint and tests on prerelease runtimes
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm exec biome check .
+          pnpm -r run typecheck
+          pnpm -r run test
+          uv lock --directory services/api
+          uv lock --directory services/doc
+          uv sync --directory services/api --all-groups
+          uv sync --directory services/doc --all-groups
+          uv run --directory services/api pytest
+          uv run --directory services/doc pytest
