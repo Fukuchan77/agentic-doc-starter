@@ -844,3 +844,14 @@
 | 状態画面が、存在しないジョブや未認証でも「待機中」のまま | `components.spec.tsx > job status polling errors`、`jobs-route.spec.ts`（UUID でない ID は 404） |
 
 PR #10 の CI で、固定した Actions のコミット（`jdx/mise-action` など）が存在せず、全ジョブが起動前に失敗した。姉妹リポジトリで実行実績のあるコミットに差し替えた。`test_workflows.py` は 40 桁の形式だけを調べるので、存在は CI でしか分からない。`aquasecurity/trivy-action` の固定は姉妹リポジトリに例がなく、`security-daily.yml` が `main` で動くまで未確認。
+
+### [2027-01-01] MLX の実モデル検証と修正 2 件
+
+| 直した内容 | 検出するテスト |
+|---|---|
+| モデルの準備を、一覧ではなく 1 トークンの応答で判定する。許可リスト外の名前は送らない（`2fe83b1`） | `test_manual_scripts.py::test_preflight_mlx_model_check_asks_the_model_for_a_completion`、`test_live_mlx_prerequisites_rely_on_an_answer_not_the_model_list`、`test_live_mlx_probe_sends_only_allowlisted_models` |
+| MLX だけ、モデルの思考を無効にする（`a0516c6`） | `test_document_analyzer.py::test_factory_turns_thinking_off_for_mlx_only` |
+
+- `mise run test:manual:mlx`: 修正前は FAIL（1 件成功、3 件エラー、192 秒）、修正後は PASS（4 件、37 秒。`manual-results/20270101T012433Z-mlx.md`）
+- `a0516c6` での再確認は、初めは `NOT_RUN`（空きメモリが下限の 4096 MiB 未満）。端末の再起動後、実行の間に空きの回復を待つと 3 回連続 PASS（各 4 件、37.70 / 32.19 / 31.83 秒）
+- `a0516c6` の `mise run gate` は終了コード 0
