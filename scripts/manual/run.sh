@@ -116,7 +116,7 @@ case "$target" in
     test_rc=$?
     ;;
   nfr)
-    test_output="$(bash "${SCRIPT_DIR}/measure-nfr.sh" 2>&1)"
+    test_output="$(bash "${SCRIPT_DIR}/measure-nfr.sh" --preflight-done 2>&1)"
     test_rc=$?
     ;;
 esac
