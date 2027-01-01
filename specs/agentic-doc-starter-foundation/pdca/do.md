@@ -855,3 +855,11 @@ PR #10 の CI で、固定した Actions のコミット（`jdx/mise-action` な
 - `mise run test:manual:mlx`: 修正前は FAIL（1 件成功、3 件エラー、192 秒）、修正後は PASS（4 件、37 秒。`manual-results/20270101T012433Z-mlx.md`）
 - `a0516c6` での再確認は、初めは `NOT_RUN`（空きメモリが下限の 4096 MiB 未満）。端末の再起動後、実行の間に空きの回復を待つと 3 回連続 PASS（各 4 件、37.70 / 32.19 / 31.83 秒）
 - `a0516c6` の `mise run gate` は終了コード 0
+
+### [2027-01-01] `security-daily.yml` の初回実行の修正
+
+手動の初回実行（`main` の 8a4b46e）で 2 ステップが失敗した。
+
+- Gitleaks: 6 件はすべて誤検知（Azurite の公開開発キー 2 件、テスト用の冪等キー 4 件）。`.gitleaksignore` にコミットと行を指定して登録した。gitleaks 8.24.3 で全履歴を検査して 0 件
+- Trivy のイメージ検査: Postgres・Azurite・Inngest のイメージに high 以上の検出がある。外部イメージは報告のみに変え、要件 13.4 に例外を追記した。`test_workflows.py` の `--exit-code 1` を期待する検査も合わせて変えた
+- `prerelease-lane.yml` の初回実行は成功した（Node 27 alpha、CPython 3.15.3）

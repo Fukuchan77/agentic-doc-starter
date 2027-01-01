@@ -1,0 +1,9 @@
+# Reviewed false positives, one commit and line each. Do not widen these to paths or rules.
+# Azurite's published development account key (the same for every installation).
+980cd64be8f2121f37c07bd32cfade5a4b82313a4a6a9e4234ebedaed256c801:apps/web/tests/lib.spec.ts:generic-api-key:83
+d62a34202526dc71079b9201e15d758cd835f660903e520493d58935531a908a:apps/worker/tests/unit/steps.spec.ts:generic-api-key:289
+# Idempotency keys made up for tests.
+98173542da8488a02307eb43d6fed971e4c22a2f18e2087e681d6815e9539a2f:services/api/tests/test_jobs.py:generic-api-key:83
+98173542da8488a02307eb43d6fed971e4c22a2f18e2087e681d6815e9539a2f:services/api/tests/test_jobs.py:generic-api-key:88
+98173542da8488a02307eb43d6fed971e4c22a2f18e2087e681d6815e9539a2f:services/api/tests/test_jobs.py:generic-api-key:97
+98173542da8488a02307eb43d6fed971e4c22a2f18e2087e681d6815e9539a2f:services/api/tests/test_jobs.py:generic-api-key:107
