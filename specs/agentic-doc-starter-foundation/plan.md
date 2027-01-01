@@ -427,7 +427,7 @@ stateDiagram-v2
   - スキップ 0: pytest は各サービスの `conftest.py` の `pytest_sessionfinish` でスキップがあれば終了コードを 1 にする。Vitest は JSON レポートを `scripts/assert-no-skipped-tests.mjs` で検査する
   - カバレッジ: services/api と Worker のワークフローはブランチ 80% 未満で失敗（`--cov-fail-under=80`、Vitest `thresholds.branches: 80`）。Web の `src/lib/**` と route handler も同じ下限にする（Vitest `thresholds.branches: 80`）。services/doc も `--cov-fail-under=80` にする（憲章 6 が各 API エンドポイントに 80% を求めるため）
   - `ci.yml`: `ts-checks`、`py-api-checks`、`py-doc-checks`、`policy-and-contracts`、`integration` を必須とし、`ci-gate`（`if: always()`）がいずれかの非 `success`（スキップを含む）で失敗する。サードパーティ Action はコミット SHA に固定し、バージョンをコメントで残す
-  - `security-daily.yml`: `pnpm audit`、`uv audit`、`pip-audit`、Trivy（fs とイメージ）、Gitleaks、zizmor、SBOM（CycloneDX、Trivy で生成して成果物に保存）。high 以上で失敗し、`$GITHUB_STEP_SUMMARY` に検出内容を書く
+  - `security-daily.yml`: `pnpm audit`、`uv audit`、`pip-audit`、Trivy（fs とイメージ）、Gitleaks、zizmor、SBOM（CycloneDX、Trivy で生成して成果物に保存）。high 以上で失敗し、`$GITHUB_STEP_SUMMARY` に検出内容を書く（`docker-compose.yml` の外部イメージの検出は報告のみ。13.4）
   - `prerelease-lane.yml`（新規、週次）: Node 27 / Python 3.15 で lint・test を実行する。`ci-gate` とブランチ保護に含めない
   - `dependabot.yml`: docker にもクールダウンを設定する（他は既存）
   - `pnpm-workspace.yaml`: `engineStrict: true` を追加する。`inngest`・`@playwright/test` 等にビルドスクリプトがあれば明示許可を追加する

@@ -243,7 +243,7 @@ def test_security_daily_and_prerelease_workflows() -> None:
     assert steps.index(publish) == steps.index(fs_scan) + 1
     assert publish["if"] == "${{ !cancelled() }}"
     assert '>> "$GITHUB_STEP_SUMMARY"' in publish["run"]
-    assert "--severity HIGH,CRITICAL --exit-code 1" in runs
+    assert "image --severity HIGH,CRITICAL" in runs
     sbom = next(s for s in steps if s.get("with", {}).get("format") == "cyclonedx")
     upload = next(s for s in steps if "upload-artifact" in s.get("uses", ""))
     assert upload["with"]["path"] == sbom["with"]["output"]
@@ -298,3 +298,41 @@ def test_dependabot_ecosystems_cooldowns_and_ts6_ignore() -> None:
         and "version-update:semver-major" in item.get("update-types", [])
         for item in ignores
     )
+
+
+def test_image_findings_are_reported_without_failing_the_job(tmp_path: Path) -> None:
+    """Third-party dev images are report-only; our own dependencies still fail the job."""
+    sec = _load_yaml(WORKFLOWS_DIR / "security-daily.yml")
+    steps = sec["jobs"]["trivy-fs-and-images"]["steps"]
+    script = next(s["run"] for s in steps if s.get("name") == "Scan docker-compose images")
+    docker = tmp_path / "docker"
+    # Stands in for a scan that finds something: exits with whatever --exit-code asks for.
+    docker.write_text(
+        "#!/bin/bash\n"
+        "echo finding\n"
+        'while [ $# -gt 0 ]; do [ "$1" = --exit-code ] && exit "$2"; shift; done\n',
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    summary = tmp_path / "summary.md"
+    result = subprocess.run(  # noqa: S603 - runs the script from this repository's workflow
+        ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "GITHUB_STEP_SUMMARY": str(summary)},
+        check=False,
+    )
+    assert result.returncode == 0
+    assert "finding" in summary.read_text(encoding="utf-8")
+
+    filesystem = next(
+        s for s in steps if s.get("name") == "Run Trivy filesystem vulnerability scanner"
+    )
+    assert filesystem["with"]["exit-code"] == "1"
+
+
+def test_gitleaks_ignores_only_single_reviewed_findings() -> None:
+    """Each entry names one line of one commit, so a new secret is still reported."""
+    lines = (REPO_ROOT / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+    entries = [line for line in lines if line and not line.startswith("#")]
+    assert entries
+    for entry in entries:
+        assert re.fullmatch(r"[0-9a-f]{64}:[^:*]+:[a-z0-9-]+:[0-9]+", entry), entry

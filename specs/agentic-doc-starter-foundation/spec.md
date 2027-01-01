@@ -293,7 +293,7 @@ _注: 許可外のモデルを使わせない境界は、実行時の許可リ�
 13.1 THE リポジトリ SHALL Dependabot で npm（pnpm）・uv（`services/api`、`services/doc`）・docker・github-actions を週次で更新対象にし、新規公開版の採用までの待機（クールダウン）を設定する。
 13.2 THE リポジトリ SHALL `packages/schemas` の TypeScript を 6 系に固定し、7 系への自動更新を保留する。
 13.3 WHEN 毎日 07:00 JST（または手動）にセキュリティワークフローが実行される, THE リポジトリ SHALL 依存の脆弱性監査（pnpm、uv、pip-audit）、コンテナ・ファイルシステムの脆弱性スキャン、秘密情報検査、GitHub Actions の監査、SBOM（CycloneDX）生成を実行する。
-13.4 IF 診断が重大度 high 以上の脆弱性を検出する, THEN THE セキュリティワークフロー SHALL 失敗し、検出内容をジョブの要約に出力する。
+13.4 IF 診断が重大度 high 以上の脆弱性を検出する, THEN THE セキュリティワークフロー SHALL 失敗し、検出内容をジョブの要約に出力する。ただし、ローカル開発専用の外部イメージ（`docker-compose.yml`）の検出は要約への出力にとどめ、失敗させない（スキャン自体が実行できない場合は失敗させる）。
 13.5 WHEN プルリクエストが作成または更新される, THE リポジトリ SHALL 依存関係の差分レビュー（新規の高リスク脆弱性・非許容ライセンスの遮断）と CodeQL（JavaScript/TypeScript と Python）を実行する。
 13.6 THE リポジトリ SHALL pnpm で `minimumReleaseAge`（4320 分）、`blockExoticSubdeps`、`strictDepBuilds` を有効に保ち、ビルドスクリプトの実行を明示許可した依存に限る。
 13.7 THE リポジトリ SHALL 秘密情報検査の例外を、仮値のみを含む既知のファイルに限定し、例外の追加理由を設定ファイルに記載する。
