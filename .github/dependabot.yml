@@ -8,7 +8,7 @@ updates:
       time: "06:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 3
+      default-days: 7
     ignore:
       # Hold TypeScript major on root (7 -> 8) until evaluated.
       - dependency-name: "typescript"
@@ -22,7 +22,7 @@ updates:
       time: "06:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 3
+      default-days: 7
     ignore:
       # ADR-0009: Isolate TypeScript 6.0.3 for openapi-typescript until upstream TS7 support lands.
       - dependency-name: "typescript"
@@ -37,7 +37,7 @@ updates:
       time: "06:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 3
+      default-days: 7
 
   - package-ecosystem: "uv"
     directory: "/services/doc"
@@ -47,7 +47,7 @@ updates:
       time: "06:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 3
+      default-days: 7
 
   - package-ecosystem: "docker"
     directory: "/"
@@ -57,7 +57,7 @@ updates:
       time: "06:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 3
+      default-days: 7
 
   - package-ecosystem: "docker-compose"
     directory: "/"
@@ -67,7 +67,7 @@ updates:
       time: "06:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 3
+      default-days: 7
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -77,4 +77,4 @@ updates:
       time: "06:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 3
+      default-days: 7
